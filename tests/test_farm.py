@@ -1,6 +1,6 @@
 import unittest
 
-from utils import farm, mapsearch, pp
+from utils import db, farm, mapsearch, pp
 
 
 def chart(name, stars, nc=None, length=60):
@@ -71,13 +71,64 @@ class FarmTest(unittest.TestCase):
         for player in range(30):
             has = [0, 1] + [2 + (player * 7 + k * 3) % 98 for k in range(25)]  # 0 and 1 are in everybody's top plays
             share = lambda i: 0.2 if i == 1 else 0.5
-            study.add({"topPlays": [play(f"m{i}", "x", pp.strain_from_stars(3 + i / 50) * share(i)) for i in dict.fromkeys(has)]})
+            study.add({"userId": str(player), "topPlays": [play(f"m{i}", "x", pp.strain_from_stars(3 + i / 50) * share(i)) for i in dict.fromkeys(has)]})
         found = study.result()
-        self.assertEqual(study.players, 30)
+        self.assertEqual(len(study.players), 30)
         self.assertIn(("m0", "x", "NM"), found)
         self.assertNotIn(("m1", "x", "NM"), found)  # everybody has it, but it pays badly
         self.assertLess(len(found), 10)
         self.assertEqual(farm.Study(maps).result(), {})
+
+    def test_similar_players_come_first(self):
+        chart_of = lambda name: (name, "x", "NM")
+        players = [("me", [chart_of("own")]),
+                   *((f"twin{i}", [chart_of("m20"), chart_of("m19"), chart_of("theirs")]) for i in range(3)),
+                   *((f"other{i}", [chart_of("else"), chart_of("far")]) for i in range(9))]
+        liked = farm.liked_by_similar("me", self.plays, players)
+        self.assertGreater(liked[chart_of("theirs")], 0)
+        self.assertEqual((liked[chart_of("else")], liked[chart_of("own")]), (0, 0))
+        maps = [mapset("else", chart("x", 4.5)), mapset("theirs", chart("x", 4.2))]
+        picks = farm.find(maps, self.plays, self.skill, ["NM"], self.search, liked=liked)
+        self.assertEqual([p.map["mapsetId"] for p in picks], ["theirs", "else"])
+        self.assertEqual(farm.liked_by_similar("me", [], players), {})
+        self.assertEqual(farm.liked_by_similar("me", self.plays, []), {})
+
+    def test_new_maps_come_before_ones_to_improve_and_may_be_a_bit_harder(self):
+        maps = [mapset("m5", chart("x", 3.5, 4.4)), mapset("new", chart("x", 3.2)), mapset("harder", chart("x", self.skill.reach * 1.1))]
+        liked = {("m5", "x", "NC"): 9, ("harder", "x", "NM"): 1}
+        picks = farm.find(maps, self.plays, self.skill, ["NM", "NC"], self.search, liked=liked)
+        self.assertEqual([p.map["mapsetId"] for p in picks], ["harder", "new", "m5"])
+        self.assertNotIn("harder", [p.map["mapsetId"] for p in farm.find(maps, self.plays, self.skill, ["NM"], self.search)])
+
+    def test_suggest_goes_by_similar_players_then_by_plays(self):
+        maps = [{**mapset("a", chart("x", 3), chart("y", 4)), "playCount": 5}, {**mapset("b", chart("x", 3)), "playCount": 9},
+                {**mapset("c", chart("x", 7, 9)), "playCount": 1}, {**mapset("d", chart("x", 8)), "playCount": 99},
+                {**mapset("e", chart("x", 3)), "playCount": 99}]
+        unplayed = {(m["mapsetId"], d["name"]) for m in maps for d in m["difficulties"]} - {("e", "x")}
+        liked = {("c", "x", "NC"): 2, ("e", "x", "NM"): 9, ("a", "x", "NM"): 1}
+        found = farm.suggest(maps, unplayed, {"min": 2, "max": 5}, liked)
+        self.assertEqual([(s.map["mapsetId"], s.difficulty["name"], s.speed) for s in found], [("c", "x", "NC"), ("a", "x", "NM"), ("b", "x", "NM")])
+        found = farm.suggest(maps, unplayed, {"min": 2, "max": 5}, {})
+        self.assertEqual([(s.map["mapsetId"], s.difficulty["name"]) for s in found], [("b", "x"), ("a", "y")])
+
+    def test_next_to_nothing_comes_last(self):
+        pick = lambda gain, now=0, liked=0: farm.Pick({}, {}, "NM", 4, 50, gain, now, liked)
+        tiny, new, improve = pick(0.1, liked=9), pick(2, liked=1), pick(9, now=40, liked=5)
+        self.assertEqual(sorted([tiny, improve, new], key=lambda p: p.order, reverse=True), [new, improve, tiny])
+
+    def test_study_and_shown_maps_are_kept(self):
+        db.init_db(":memory:")
+        found, players = {("a", "x", "NC"): (5, 1.1)}, [("1", [("b", "y", "NM"), ("a", "x", "NC")])]
+        db.set_farm_study(found, players)
+        db.set_farm_study(found, players)
+        self.assertEqual(db.farm_study(), (found, players))
+        db.forget_farm_seen(1)
+        db.add_farm_seen(1, "p", ["a", "b", "a"])
+        db.add_farm_seen(2, "p", ["c"])
+        db.forget_farm_seen(1, "p", ["a"])
+        self.assertEqual((db.farm_seen(1, "p"), db.farm_seen(1, "q")), ({"b"}, set()))
+        db.forget_farm_seen(1)
+        self.assertEqual((db.farm_seen(1, "p"), db.farm_seen(2, "p")), (set(), {"c"}))
 
     def test_only_keeps_the_wanted_difficulties(self):
         maps = [mapset("a", chart("easy", 1), chart("hard", 4)), mapset("b", chart("easy", 1))]

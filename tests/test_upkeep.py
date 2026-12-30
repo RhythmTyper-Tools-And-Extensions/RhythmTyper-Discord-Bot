@@ -123,7 +123,7 @@ class UpkeepTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.cog._last_full)
 
     async def test_farm_maps_are_kept_and_only_redone_daily(self):
-        db.execute("DELETE FROM farm_maps")
+        db.execute("DELETE FROM farm_study")
         found = {("a", "x", "NC"): (12, 1.25)}
         players = [{"userId": str(i), "username": "a", "totalPP": 100} for i in range(3)]
         profile = mock.AsyncMock(side_effect=[{"topPlays": []}, NotFound("gone"), {"topPlays": []}])
@@ -131,7 +131,7 @@ class UpkeepTest(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(farm.Study, "result", return_value=found), mock.patch("cogs.upkeep.asyncio.sleep", mock.AsyncMock()):
             await self.cog.study_farm.coro(self.cog)
             await self.cog.study_farm.coro(self.cog)
-        self.assertEqual(db.farm_maps(), found)
+        self.assertEqual(db.farm_study(), (found, []))
         self.assertEqual(profile.await_count, 3)
 
     def test_spread_reaches_down_without_repeats(self):

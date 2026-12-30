@@ -73,8 +73,8 @@ class Upkeep(commands.Cog):
     @tasks.loop(minutes=10)
     async def study_farm(self):
         try:
-            last = db.fetchrow("SELECT MAX(found_at) AS at FROM farm_maps")["at"]
-            if last and time.time() - last < _FULL_CHECK:
+            last = db.fetchrow("SELECT found_at FROM farm_study")
+            if last and time.time() - last["found_at"] < _FULL_CHECK:
                 return
             await self._study(pause=3 if last else 1)  # the first time somebody may be waiting for it
         except ApiError as e:
@@ -92,8 +92,8 @@ class Upkeep(commands.Cog):
             await asyncio.sleep(pause)
         found = study.result()
         if found:
-            db.set_farm_maps(found)
-        info(f"[Farm] Found {len(found)} farm maps in the top plays of {study.players} players")
+            db.set_farm_study(found, study.players)
+        info(f"[Farm] Found {len(found)} farm maps in the top plays of {len(study.players)} players")
 
     async def _tell_once(self, key, message):
         if not db.fetchrow("SELECT 1 FROM notices WHERE key = ?", key):

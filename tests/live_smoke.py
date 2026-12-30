@@ -32,7 +32,7 @@ PREFIX = [
     "!cs Alan1234", "m kizuna", "m 2 phut hon", "!m zzzzqqqq", "m fredom dive", "m stars>6 stars<6.5 bpm>180 length<1:30", "m sort=new status=ranked", "m keys=40 od>7 -s stars",
     "!m stars>abc", "!m stars>8 stars<3", "!m status=cool", "m king status=ranked", f"m https://rhythmtyper.net/map/{MAP}", "m", "mlb", "mlb +NC -s pp",
     "mlb Hard", "!mlb nodiff", f"mlb https://rhythmtyper.net/beatmap/{MAP}", "c", "c relikOS",
-    f"c https://rhythmtyper.net/map/{MAP}", "rec", "rec andrew", "rec NuzzyBat", "rec TeaShrimp", "rec winterries", "farm", "farm +NC", "f 180 relikOS", "!f 900 +HT relikOS", "farm +DT length<1:00 bpm>200", "!farm +RD", "!farm status=loved", "lb", "lb US", "lb score 45", "!lb zz", "slb", "tp", "countries", "daily", "account", "search kizuna",
+    f"c https://rhythmtyper.net/map/{MAP}", "rec", "rec andrew", "rec NuzzyBat", "rec TeaShrimp", "rec winterries", "farm", "farm +NC", "farm", "farm reset", "f 180 relikOS", "!f 900 +HT relikOS", "farm +DT length<1:00 bpm>200", "!farm +RD", "!farm status=loved", "lb", "lb US", "lb score 45", "!lb zz", "slb", "tp", "countries", "daily", "account", "search kizuna",
     "track relikOS -top 20", "tracked", "untrack relikOS", "!untrack relikOS", f"setdaily <#{CHANNEL}>", "stopdaily",
     "!link Alan1234", "notacommand",
 ]
@@ -142,7 +142,8 @@ async def main():
     db.init_db(":memory:")
     # Finding the real farm maps takes minutes, so the most played ones stand in for them
     ranked = sorted(await api.ranked_maps(), key=lambda m: -m["playCount"])[:120]
-    db.set_farm_maps({(m["mapsetId"], d["name"], speed): (9, 1.0) for m in ranked for d in m["difficulties"] for speed in farm.SPEEDS})
+    charts = {(m["mapsetId"], d["name"], speed): (9, 1.0) for m in ranked for d in m["difficulties"] for speed in farm.SPEEDS}
+    db.set_farm_study(charts, [(str(i), list(charts)[i::7]) for i in range(7)])
     bot = create_bot()
     state = bot._connection
     user = {"id": str(ME), "username": "tester", "discriminator": "0", "avatar": None}

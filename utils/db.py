@@ -3,7 +3,7 @@
 Queries are plain function calls: each takes well under a millisecond on a file this
 small, and there's no server that can pause, time out or drop the connection.
 """
-import sqlite3, time
+import json, sqlite3, time
 
 import config
 
@@ -50,15 +50,19 @@ CREATE TABLE IF NOT EXISTS daily_maps (
     day TEXT PRIMARY KEY,
     map_id TEXT NOT NULL
 );
--- The farm maps, worked out again every day
-CREATE TABLE IF NOT EXISTS farm_maps (
-    map_id TEXT NOT NULL,
-    difficulty TEXT NOT NULL,
-    speed TEXT NOT NULL,
-    players INTEGER NOT NULL,
-    ease REAL NOT NULL,
+-- The farm maps and the top plays they came from, worked out again every day. One row.
+DROP TABLE IF EXISTS farm_maps;
+CREATE TABLE IF NOT EXISTS farm_study (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
     found_at INTEGER NOT NULL,
-    PRIMARY KEY (map_id, difficulty, speed)
+    data TEXT NOT NULL
+);
+-- The farm maps somebody was already shown for a player
+CREATE TABLE IF NOT EXISTS farm_seen (
+    discord_id INTEGER NOT NULL,
+    user_id TEXT NOT NULL,
+    map_id TEXT NOT NULL,
+    PRIMARY KEY (discord_id, user_id, map_id)
 );
 -- What the owner was already told, so a restart doesn't repeat it
 CREATE TABLE IF NOT EXISTS notices (
@@ -149,21 +153,42 @@ def update_peak(user_id, rank, achieved_at):
 
 # --- The channel's last map ------------------------------------------------
 
-def set_farm_maps(found):
-    """found is what farm.Study.result gave"""
-    now = int(time.time())
-    _conn.execute("BEGIN")
-    try:
-        _conn.execute("DELETE FROM farm_maps")
-        _conn.executemany("INSERT INTO farm_maps VALUES (?, ?, ?, ?, ?, ?)", [(*key, *value, now) for key, value in found.items()])
-        _conn.execute("COMMIT")
-    except Exception:
-        _conn.execute("ROLLBACK")
-        raise
+def set_farm_study(found, players):
+    """found is what farm.Study.result gave, players is Study.players"""
+    charts = {}  # every chart once, and numbers for it after that
+    for chart in [*found, *(chart for _, theirs in players for chart in theirs)]:
+        charts.setdefault(tuple(chart), len(charts))
+    data = {"charts": list(charts), "found": [[charts[chart], *value] for chart, value in found.items()],
+            "players": [[user_id, [charts[chart] for chart in theirs]] for user_id, theirs in players]}
+    execute("INSERT OR REPLACE INTO farm_study VALUES (1, ?, ?)", int(time.time()), json.dumps(data, separators=(",", ":")))
 
 
-def farm_maps():
-    return {(r["map_id"], r["difficulty"], r["speed"]): (r["players"], r["ease"]) for r in fetch("SELECT * FROM farm_maps")}
+def farm_study():
+    """(found, players) as given to set_farm_study, or None before the first one"""
+    row = fetchrow("SELECT data FROM farm_study")
+    if not row:
+        return None
+    data = json.loads(row["data"])
+    charts = [tuple(chart) for chart in data["charts"]]
+    return ({charts[i]: tuple(value) for i, *value in data["found"]},
+            [(user_id, [charts[i] for i in theirs]) for user_id, theirs in data["players"]])
+
+
+def farm_seen(discord_id, user_id):
+    return {r["map_id"] for r in fetch("SELECT map_id FROM farm_seen WHERE discord_id = ? AND user_id = ?", discord_id, user_id)}
+
+
+def add_farm_seen(discord_id, user_id, map_ids):
+    for map_id in map_ids:
+        execute("INSERT OR IGNORE INTO farm_seen VALUES (?, ?, ?)", discord_id, user_id, map_id)
+
+
+def forget_farm_seen(discord_id, user_id=None, map_ids=()):
+    """Everything they were shown, or only some maps for one player"""
+    if user_id is None:
+        execute("DELETE FROM farm_seen WHERE discord_id = ?", discord_id)
+    for map_id in map_ids:
+        execute("DELETE FROM farm_seen WHERE discord_id = ? AND user_id = ? AND map_id = ?", discord_id, user_id, map_id)
 
 
 def set_channel_map(channel_id, map_id, difficulty=None):
