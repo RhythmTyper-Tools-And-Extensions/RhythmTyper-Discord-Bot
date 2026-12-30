@@ -81,6 +81,7 @@ It only reads from Postgres, and it's safe to run twice.
 - `cogs/` holds the commands. The slash and `>` versions of a command both call one shared method.
 - `utils/api.py` is the only place that talks to RhythmTyper. The game is [open source](https://github.com/andrewli336/RhythmTyper), and its routes are in `functions/src/routes`. Some of them share a budget of **1000 requests an hour**, so everything is cached.
 - `utils/pp.py` works out pp from existing scores. It copies version `10.0.0` of the game's formula. If the game changes its formula, FC and per-accuracy pp hide themselves until this file is updated.
+- `utils/list_card.py` is the picture every list answers with. A new list only has to fill in its rows.
 - `utils/canvas.py` draws the image cards, with the game's own font and colours. The fonts are in `assets/fonts`, so cards look the same on every machine.
 - `utils/db.py` is the SQLite storage. Back up `data/bot.db` and you've backed up everything.
 

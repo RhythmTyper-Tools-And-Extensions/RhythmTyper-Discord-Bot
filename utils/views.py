@@ -24,8 +24,8 @@ class Card:
         return {**parts, "content": self.content} if self.content else parts
 
     def add_links(self, view):
-        for label, url in self.links:
-            view.add_item(discord.ui.Button(label=label, url=url, row=1))
+        for i, (label, url) in enumerate(self.links):
+            view.add_item(discord.ui.Button(label=label, url=url, row=1 + i // 5))
 
 
 async def send_card(ctx, card):

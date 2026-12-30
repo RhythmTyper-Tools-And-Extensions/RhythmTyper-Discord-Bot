@@ -8,6 +8,7 @@ from utils import api, db, fmt, mapsearch, mods as modlib, pp as ppmath
 from utils.args import MAP_LINK, Args, parse
 from utils.checks import begin
 from utils.errors import ApiError, UserError
+from utils.list_card import Head, Row, list_card
 from utils.map_card import ACCURACIES, map_card
 from utils.resolve import player_autocomplete, resolve_player
 from utils.views import OwnedView, send_list
@@ -222,23 +223,22 @@ class Maps(commands.Cog):
             raise UserError(f"Nobody has a score like that on **{title}** ［{fmt.escape(difficulty['name'])}］ yet.")
         link = db.get_link(ctx.author.id)
 
-        def line(r):
-            you = " ← you" if link and r["uid"] == link["user_id"] else ""
-            worth = f" • **{fmt.pp(r['pp'])}**" if r.get("pp") else ""
-            return (f"**#{r['rank']}** {fmt.grade(r['gr'])} [{fmt.escape(r['username'])}]({fmt.score_url(r['sid'])}) "
-                    f"{modlib.label(r['mods'])}{you}\n"
-                    f"{r['sc']:,} • {r['acc']:.2f}% • x{r['cb']:,}{worth} • {fmt.ago(r['at'])}")
+        order = "score" if sort == "score" else {"pp": "pp", "accuracy": "accuracy", "misses": "fewest misses"}[sort]
+        head = Head(map_data["songName"], f"{difficulty['name']}  {modlib.stars(difficulty, args.mods or []):.2f}★",
+                    f"By {order}" + (f", {modlib.label(args.mods)}" if args.mods is not None else ""),
+                    cover=difficulty["backgroundUrl"] or map_data["backgroundImageUrl"],
+                    links=[("Open map", fmt.map_url(map_data["mapsetId"]))])
+
+        def row(r):
+            missed = r["judgments"].get("miss") or 0
+            facts = {"score": f"{r['sc']:,}", "pp": fmt.pp(r["pp"]) if r.get("pp") else "No pp", "accuracy": f"{r['acc']:.2f}%",
+                     "misses": f"{missed:,} miss{'es' if missed != 1 else ''}" if missed else "FC"}
+            return Row(r["username"], "", f"{modlib.label(r['mods'])}  {fmt.day(r['at'])}", f"#{r['rank']}", facts.pop(sort),
+                       "  ".join([*facts.values(), f"{r['cb']:,}x"]), r["gr"] or "?",
+                       mine=bool(link and r["uid"] == link["user_id"]), link=fmt.score_url(r["sid"]))
 
         async def page(items, start):
-            embed = discord.Embed(
-                title=f"{title} ［{fmt.escape(difficulty['name'], 40)}］ [{modlib.stars(difficulty, args.mods or []):.2f}★]",
-                url=fmt.map_url(map_data["mapsetId"]), colour=config.status_colors[map_data["status"]],
-                description="\n".join(line(r) for r in items))
-            if map_data["backgroundImageUrl"]:
-                embed.set_thumbnail(url=map_data["backgroundImageUrl"])
-            mods = f" • {modlib.label(args.mods)}" if args.mods is not None else ""
-            embed.set_footer(text=f"Sorted by {sort}{mods}")
-            return embed
+            return await list_card(head, [row(r) for r in items])
         await send_list(ctx, rows, page)
 
     # --- recommend ---------------------------------------------------------
@@ -255,22 +255,24 @@ class Maps(commands.Cog):
     async def _recommend(self, ctx, target):
         await begin(ctx)
         user_id = await resolve_player(ctx, target)
-        data = await api.search_maps(recommendedFor=user_id, unplayedBy=user_id, status="ranked",
-                                     sortBy="playCount", limit=25)
+        profile, data = await asyncio.gather(api.profile(user_id), api.search_maps(
+            recommendedFor=user_id, unplayedBy=user_id, status="ranked", sortBy="playCount", limit=25))
         if not data["maps"]:
             raise UserError("There's nothing left at that level, every ranked map has been played!")
         span = data["recommendedRange"]
 
         async def page(items, start):
-            lines = []
+            rows = []
             for i, m in enumerate(items, start + 1):
-                fits = [d for d in m["difficulties"] if span["min"] <= (d["starRating"] or 0) <= span["max"]]
-                names = ", ".join(f"**{fmt.escape(d['name'], 25)}** {d['starRating']:.2f}★" for d in fits[:3])
-                lines.append(f"**{i}.** [{fmt.escape(m['songName'], 50)}]({fmt.map_url(m['mapsetId'])}) "
-                             f"by {fmt.escape(m['mapper'])}\n{names} • `{fmt.length(fmt.map_length(m))}` • ▶ {m['playCount']:,}")
-            embed = discord.Embed(title="Maps to try", colour=config.ACCENT, description="\n".join(lines))
-            embed.set_footer(text=f"Around {max(span['min'], 0):.1f} to {span['max']:.1f}★, going by their best plays")
-            return embed
+                fits = sorted((d for d in m["difficulties"] if span["min"] <= (d["starRating"] or 0) <= span["max"]),
+                              key=lambda d: d["starRating"])
+                stars = " to ".join(dict.fromkeys(f"{d['starRating']:.1f}" for d in (fits[:1] + fits[-1:])))
+                rows.append(Row(m["songName"], ", ".join(d["name"] for d in fits), f"by {m['mapper']}", str(i), f"{stars}★",
+                                f"{fmt.length(fmt.map_length(m))}  {m['playCount']:,} plays",
+                                cover=(fits and fits[-1]["backgroundUrl"]) or m["backgroundImageUrl"], link=fmt.map_url(m["mapsetId"])))
+            return await list_card(Head(
+                "Maps to try", f"Around {max(span['min'], 0):.1f} to {span['max']:.1f}★, going by {profile['username']}'s best plays",
+                avatar=profile["profilePictureUrl"]), rows)
         await send_list(ctx, data["maps"], page)
 
 

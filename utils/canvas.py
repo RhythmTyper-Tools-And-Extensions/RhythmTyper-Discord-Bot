@@ -3,7 +3,7 @@
 Cards are drawn on a worker thread, one at a time, so a slow machine keeps answering
 commands meanwhile and never holds two big images in memory.
 """
-import asyncio
+import asyncio, re
 from collections import OrderedDict
 from functools import lru_cache
 from io import BytesIO
@@ -40,7 +40,7 @@ def _allowed(url):
     parts = urlsplit(url or "")
     host = parts.hostname or ""
     return parts.scheme == "https" and (
-        host in ("cdn.rhythmtyper.net", "flagcdn.com") or host.endswith(".googleusercontent.com"))
+        host in ("cdn.rhythmtyper.net", "flagcdn.com", "cdn.discordapp.com") or host.endswith(".googleusercontent.com"))
 
 
 def _cut(data, size):
@@ -147,7 +147,7 @@ def text_width(text, size, weight=700):
 
 def shorten(text, size, weight, width):
     """The text, cut with … if it's wider than width"""
-    text = " ".join(str(text or "Unknown").split())
+    text = re.sub(r"[\r\n\t\v\f]+", " ", str(text or "Unknown")).strip()
     if text_width(text, size, weight) <= width:
         return text
     while text and text_width(text + "…", size, weight) > width:

@@ -4,8 +4,6 @@ from datetime import datetime, timezone
 import discord
 
 import config
-from utils import mods as modlib
-from utils.flags import flag_url
 
 
 def escape(text, limit=60):
@@ -37,8 +35,9 @@ def ago(value):
     return f"<t:{int(when.timestamp())}:R>"
 
 
-def day(timestamp):
-    return datetime.fromtimestamp(timestamp, timezone.utc).strftime("%d %b %Y").lstrip("0")
+def day(value):
+    when = parse_time(value) if isinstance(value, str) else datetime.fromtimestamp(value, timezone.utc)
+    return when.strftime("%d %b %Y").lstrip("0")
 
 
 def length(seconds):
@@ -60,42 +59,8 @@ def pp(value):
     return f"{value or 0:,.2f}pp"
 
 
-def grade(name):
-    return config.grade_emojis.get(name) or f"**{name or '?'}**"
-
-
-def flag(country):
-    return ":flag_white:" if not country or country == "XX" else f":flag_{country.lower()}:"
-
-
 def hits(judgments):
     return "/".join(str(judgments.get(k) or 0) for k in ("perfect", "good", "ok", "miss"))
-
-
-def player_author(embed, profile):
-    country = profile["country"]
-    rank = f"#{profile['globalRank']:,}"
-    if profile.get("countryRank"):
-        rank += f" {country}#{profile['countryRank']:,}"
-    embed.set_author(
-        name=f"{profile['username']}: {pp(profile['totalPP'])} ({rank})",
-        url=user_url(profile["userId"]),
-        icon_url=flag_url(country),
-    )
-
-
-def play_line(play, details=None):
-    """Two lines for one play in a list. `details` is that map's entry from api.map_details"""
-    difficulty = find_difficulty((details or {}).get("difficulties"), play["diff"])
-    star = f" {modlib.stars(difficulty, play['mods']):.2f}★" if difficulty else ""
-    misses = play["judgments"].get("miss") or 0
-    worth = f"**{pp(play['pp'])}**" if play.get("pp") else "**no pp**"
-    return (
-        f"[{escape(play['bt'], 45)}]({map_url(play['bid'])}) **{escape(play['diff'], 30)}** "
-        f"{modlib.label(play['mods'])}{star}\n"
-        f"{grade(play['gr'])} {worth} • {play['acc']:.2f}% • x{play['cb']:,} • "
-        f"{f'{misses} miss' if misses else 'FC'} • [{ago(play['at'])}]({score_url(play['sid'])})"
-    )
 
 
 def find_difficulty(difficulties, name):

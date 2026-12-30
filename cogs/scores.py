@@ -4,12 +4,12 @@ from collections import Counter
 import discord
 from discord.ext import commands
 
-import config
-from utils import api, db, fmt, mods as modlib, pp as ppmath
+from utils import api, canvas as c, db, fmt, mods as modlib, pp as ppmath
 from utils.args import Args, parse
 from utils.checks import begin
 from utils.compare_card import compare_card
 from utils.errors import ApiError, NotFound, UserError
+from utils.list_card import Head, Row, list_card
 from utils.resolve import player_autocomplete, resolve_player
 from utils.score_card import score_card
 from utils.views import send_card, send_list, send_pages
@@ -75,6 +75,25 @@ def play_notes(profile, plays, index):
     if place:
         notes.append(f"Personal best #{place}")
     return notes
+
+
+def player_head(profile, title, note=""):
+    under = f"{title}  #{profile['globalRank'] or 0:,}  {fmt.pp(profile['totalPP'])}"
+    return Head(profile["username"], under, note, avatar=profile["profilePictureUrl"], letter=True)
+
+
+def misses(judgments):
+    count = judgments.get("miss") or 0
+    return f"{count:,} miss{'es' if count != 1 else ''}" if count else "FC"
+
+
+def play_row(place, play, details):
+    """One play in a list. `details` is what api.map_details gave for all of them"""
+    difficulty = fmt.find_difficulty((details.get(play["bid"]) or {}).get("difficulties"), play["diff"])
+    star = f"{modlib.stars(difficulty, play['mods']):.2f}★  " if difficulty else ""
+    return Row(play["bt"], play["diff"], f"{modlib.label(play['mods'])}  {star}{fmt.day(play['at'])}", f"#{place}",
+               fmt.pp(play["pp"]) if play.get("pp") else "No pp", f"{play['acc']:.2f}%  {play['cb']:,}x  {misses(play['judgments'])}",
+               play["gr"] or "?", difficulty and difficulty["backgroundUrl"], link=fmt.score_url(play["sid"]))
 
 
 class Scores(commands.Cog):
@@ -150,12 +169,8 @@ class Scores(commands.Cog):
 
         async def page(items, start):
             details = await api.map_details(p["bid"] for _, p in items)
-            embed = discord.Embed(title=title, colour=config.ACCENT, description="\n".join(
-                f"**#{place}** {fmt.play_line(p, details.get(p['bid']))}" for place, p in items))
-            fmt.player_author(embed, profile)
-            if profile["profilePictureUrl"]:
-                embed.set_thumbnail(url=profile["profilePictureUrl"])
-            return embed
+            return await list_card(player_head(profile, title, f"{len(ranked)} play{'s' if len(ranked) != 1 else ''}"),
+                                   [play_row(place, p, details) for place, p in items])
         await send_list(ctx, ranked, page)
 
     # --- scores -----------------------------------------------------------
@@ -205,27 +220,15 @@ class Scores(commands.Cog):
                             f"**{fmt.escape(map_data['songName'])}** ［{fmt.escape(difficulty['name'])}］.")
         scores.sort(key=lambda s: (s["pp"] or 0, s["sc"]), reverse=True)
 
-        def line(place, s):
-            worth = fmt.pp(s["pp"]) if s.get("pp") else "No pp"
-            return (
-                f"**#{place}** {fmt.grade(s['gr'])} **{modlib.label(s['mods'])}** "
-                f"[{modlib.stars(difficulty, s['mods']):.2f}★] • {s['sc']:,} • **{s['acc']:.2f}%**\n"
-                f"**{worth}** • x{s['cb']:,} • ［{fmt.hits(s['judgments'])}］ • "
-                f"[{fmt.ago(s['at'])}]({fmt.score_url(s['sid'])})"
-            )
+        head = Head(f"{map_data['songName']}", f"{difficulty['name']}, played by {profile['username']}",
+                    f"{len(scores)} score{'s' if len(scores) != 1 else ''}",
+                    cover=difficulty["backgroundUrl"] or map_data["backgroundImageUrl"], links=[("Open map", fmt.map_url(map_id))])
 
         async def page(items, start):
-            embed = discord.Embed(
-                title=f"{fmt.escape(map_data['artistName'], 40)} - {fmt.escape(map_data['songName'], 80)} "
-                      f"［{fmt.escape(difficulty['name'], 40)}］",
-                url=fmt.map_url(map_id), colour=config.status_colors[map_data["status"]],
-                description="\n".join(line(start + i, s) for i, s in enumerate(items, 1)),
-            )
-            fmt.player_author(embed, profile)
-            if map_data["backgroundImageUrl"]:
-                embed.set_thumbnail(url=map_data["backgroundImageUrl"])
-            embed.set_footer(text=f"{len(scores)} score{'s' if len(scores) != 1 else ''} on this difficulty")
-            return embed
+            return await list_card(head, [
+                Row(f"{modlib.label(s['mods'])}  {modlib.stars(difficulty, s['mods']):.2f}★", "", f"{fmt.hits(s['judgments'])}  {fmt.day(s['at'])}",
+                    f"#{start + i}", fmt.pp(s["pp"]) if s.get("pp") else "No pp", f"{s['sc']:,}  {s['acc']:.2f}%  {s['cb']:,}x",
+                    s["gr"] or "?", link=fmt.score_url(s["sid"])) for i, s in enumerate(items, 1)])
         await send_list(ctx, scores, page)
 
     # --- first places ------------------------------------------------------
@@ -249,12 +252,8 @@ class Scores(commands.Cog):
 
         async def page(items, start):
             details = await api.map_details(s["bid"] for s in items)
-            embed = discord.Embed(
-                title=f"First places ({len(scores)})", colour=0xFFD700,
-                description="\n".join(f"**{start + i}.** {fmt.play_line(s, details.get(s['bid']))}"
-                                      for i, s in enumerate(items, 1)))
-            fmt.player_author(embed, profile)
-            return embed
+            return await list_card(player_head(profile, "First places", f"{len(scores)} in total"),
+                                   [play_row(start + i, s, details) for i, s in enumerate(items, 1)])
         await send_list(ctx, scores, page)
 
     @commands.slash_command(name="snipes", description="First places a player took and lost lately")
@@ -274,20 +273,19 @@ class Scores(commands.Cog):
             raise UserError(f"Nothing has happened to {fmt.escape(profile['username'])}'s first places lately.")
         counts = Counter(e["type"] for e in events)
 
-        def line(e):
-            where = (f"[{fmt.escape(e.get('mapTitle'), 45)}]({fmt.map_url(e.get('mapId'))}) "
-                     f"**{fmt.escape(e.get('difficultyName'), 30)}** • {fmt.ago(e['timestamp'])}")
-            if e["type"] == "achieved_first_place":
-                return f"🟢 Took #1 on {where}"
-            return f"🔴 Lost #1 to **{fmt.escape(e.get('takenByUsername'))}** on {where}"
+        def row(e, details):
+            took = e["type"] == "achieved_first_place"
+            difficulty = fmt.find_difficulty((details.get(e.get("mapId")) or {}).get("difficulties"), e.get("difficultyName"))
+            return Row(e.get("mapTitle") or "Unknown", e.get("difficultyName") or "", "", "", "Took #1" if took else "Lost #1",
+                       fmt.day(e["timestamp"]) if took else f"to {e.get('takenByUsername') or 'someone'}, {fmt.day(e['timestamp'])}",
+                       cover=difficulty and difficulty["backgroundUrl"], color=c.GRADES["A" if took else "F"],
+                       link=e.get("mapId") and fmt.map_url(e["mapId"]))
 
         async def page(items, start):
-            embed = discord.Embed(title="First place history", colour=config.ACCENT,
-                                  description="\n".join(line(e) for e in items))
-            fmt.player_author(embed, profile)
-            embed.set_footer(text=f"{counts['achieved_first_place']} taken, {counts['lost_first_place']} lost")
-            return embed
-        await send_list(ctx, events, page, per_page=8)
+            details = await api.map_details(e["mapId"] for e in items if e.get("mapId"))
+            note = f"{counts['achieved_first_place']} taken, {counts['lost_first_place']} lost"
+            return await list_card(player_head(profile, "First place history", note), [row(e, details) for e in items])
+        await send_list(ctx, events, page)
 
     # --- compare ------------------------------------------------------
 

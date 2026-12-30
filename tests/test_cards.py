@@ -1,7 +1,7 @@
 import unittest
 from io import BytesIO
 
-from utils import canvas, compare_card, map_card, profile_card, score_card
+from utils import canvas, compare_card, list_card, map_card, profile_card, result_card, score_card
 from utils.views import Card, Pages, post_card
 
 
@@ -51,8 +51,24 @@ class Cards(unittest.TestCase):
             for chosen in (difficulties[:1] + difficulties[-1:]) or [None]:
                 map_card.draw_card({**base, "difficulties": difficulties}, chosen, [("NM", None), ("NC", [12345.6] * 5)], None)
 
+    def test_lists_draw_from_empty_to_overfull(self):
+        full = list_card.Row("進捗 W" * 40, "W" * 90, "+NCNFSDPF  12.34★  30 Dec 2026", "#99999", "123,456.78pp", "100.00%  99,999x  12,345 misses",
+                             "SS", avatar="", flag="x", color=(1, 2, 3), mine=True)
+        for slim in (True, False):
+            for rows in ([list_card.Row("")], [full] * 10, [full, list_card.Row("a")]):
+                pictures = [None] * (3 + len(rows) * (2 if slim else 1))
+                for head in (list_card.Head(""), list_card.Head("W" * 90, "W" * 200, "W" * 20, letter=True, cover="x")):
+                    self.assertEqual(list_card.draw_card(head, rows, slim, pictures).width, 1200)
+
+    def test_result_draws_with_one_to_three_numbers(self):
+        for count in (1, 2, 3):
+            result_card.draw_card(player(username="W" * 40), "W" * 90, [("W" * 20, "123,456.78pp", "W" * 60)] * count, "note" * (count % 2), None)
+
+    def test_long_text_keeps_its_spacing(self):
+        self.assertEqual(canvas.shorten("OD 6   30 keys\nx", 20, 700, 900), "OD 6   30 keys x")
+
     def test_finished_pictures_stay_within_their_limit(self):
-        biggest = max(score_card.COVER, compare_card.TILE, profile_card.PLAY, key=lambda s: s[0] * s[1])
+        biggest = max(score_card.COVER, (list_card.INNER, list_card.TALL), compare_card.TILE, profile_card.PLAY, key=lambda s: s[0] * s[1])
         self.assertLess(biggest[0] * biggest[1] * 4, canvas._KEPT_PIXELS)
 
     def test_leads_skip_ties_and_maps_only_one_played(self):

@@ -3,12 +3,12 @@ import secrets, time
 import discord
 from discord.ext import bridge, commands
 
-import config
 from utils import api, db, fmt, pp as ppmath
 from utils.args import parse
 from utils.checks import begin
 from utils.errors import UserError
 from utils.profile_card import profile_card
+from utils.result_card import result_card
 from utils.resolve import find_player, player_autocomplete, resolve_player
 from utils.views import send_card
 
@@ -156,21 +156,15 @@ class User(commands.Cog):
         profile = await api.profile(await resolve_player(ctx, target))
         values = [p["pp"] or 0 for p in profile["topPlays"]]
         place = sum(v >= value for v in values) + 1
-        name = fmt.escape(profile["username"])
-        embed = discord.Embed(title=f"What if {name} got a {fmt.number(value)}pp play?", colour=config.ACCENT)
-        fmt.player_author(embed, profile)
+        title = f"What if {profile['username']} got a {fmt.number(value)}pp play?"
         if place > ppmath.MAX_TOP_PLAYS:
-            embed.description = "It wouldn't make their top 100, so nothing would change."
-        else:
-            gain = ppmath.weighted_total([*values, value]) - ppmath.weighted_total(values)
-            total = profile["totalPP"] + gain
-            embed.description = (
-                f"It would be their **#{place}** best play.\n"
-                f"**{fmt.pp(profile['totalPP'])}** → **{fmt.pp(total)}** (+{gain:.2f})\n"
-                f"{self._rank_change(profile, await self._rank_at(total, profile))}"
-            )
-            embed.set_footer(text="Assumes it's on a map they don't have a top play on")
-        await ctx.respond(embed=embed)
+            cells = [("Best play", "None", "it wouldn't make their top 100"), ("Total", fmt.pp(profile["totalPP"]), "stays the same")]
+            return await send_card(ctx, await result_card(profile, title, cells))
+        gain = ppmath.weighted_total([*values, value]) - ppmath.weighted_total(values)
+        total = profile["totalPP"] + gain
+        await send_card(ctx, await result_card(profile, title, [
+            ("Best play", f"#{place}", "in their top 100"), ("Total", fmt.pp(total), f"+{gain:.2f}pp"),
+            await self._rank_cell(total, profile)], "Assumes it's on a map they don't have a top play on"))
 
     @commands.slash_command(name="pp", description="What play does someone need to reach a pp total?")
     @discord.option("goal", float, description="The total pp to reach", min_value=1, max_value=50000)
@@ -187,26 +181,20 @@ class User(commands.Cog):
             raise UserError("Give a pp total between 1 and 50000.")
         await begin(ctx)
         profile = await api.profile(await resolve_player(ctx, target))
-        name = fmt.escape(profile["username"])
-        embed = discord.Embed(title=f"How {name} gets to {goal:,.0f}pp", colour=config.ACCENT)
-        fmt.player_author(embed, profile)
+        title = f"How {profile['username']} gets to {goal:,.0f}pp"
         if goal <= profile["totalPP"]:
-            embed.description = f"They're already there, with {fmt.pp(profile['totalPP'])}!"
-        else:
-            values = [p["pp"] or 0 for p in profile["topPlays"]]
-            need = ppmath.pp_needed(values, goal)
-            place = sum(v >= need for v in values) + 1
-            embed.description = (
-                f"They're missing **{fmt.pp(goal - profile['totalPP'])}**.\n"
-                f"One new **{fmt.pp(need)}** play would do it, as their **#{place}** best.\n"
-                f"{self._rank_change(profile, await self._rank_at(goal, profile))}"
-            )
-        await ctx.respond(embed=embed)
+            over = profile["totalPP"] - goal
+            return await send_card(ctx, await result_card(profile, title, [("Already there!", fmt.pp(profile["totalPP"]), f"{fmt.pp(over)} past it")]))
+        values = [p["pp"] or 0 for p in profile["topPlays"]]
+        need = ppmath.pp_needed(values, goal)
+        place = sum(v >= need for v in values) + 1
+        await send_card(ctx, await result_card(profile, title, [
+            ("Still missing", fmt.pp(goal - profile["totalPP"]), "in total"), ("One play worth", fmt.pp(need), f"as their #{place} best"),
+            await self._rank_cell(goal, profile)]))
 
-    @staticmethod
-    def _rank_change(profile, rank):
-        now = f"#{profile['globalRank']:,}"
-        return f"They'd still be **{now}**." if rank == now else f"**{now}** → **{rank}**"
+    async def _rank_cell(self, total, profile):
+        rank, now = await self._rank_at(total, profile), f"#{profile['globalRank']:,}"
+        return "Global rank", rank, "stays the same" if rank == now else f"up from {now}"
 
     @staticmethod
     async def _rank_at(total, profile):

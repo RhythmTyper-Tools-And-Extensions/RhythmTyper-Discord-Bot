@@ -5,7 +5,8 @@
 Real slash and prefix payloads go through py-cord, only the replies are caught.
 "show" prints them too. Calls starting with ! are meant to be refused politely.
 """
-import asyncio, contextvars, sys
+import asyncio, contextvars, re, sys
+from pathlib import Path
 
 import discord
 from discord.ext import bridge
@@ -17,6 +18,8 @@ from utils.errors import UserError
 from utils.views import Card
 
 SHOW = "show" in sys.argv
+# "save=folder" keeps every first picture, to look at
+SAVE = next((a[5:] for a in sys.argv if a.startswith("save=")), None)
 # As long as real ids, since py-cord checks that in mentions
 ME, OTHER, GUILD, CHANNEL = 10 ** 17 + 1, 10 ** 17 + 2, 2 * 10 ** 17, 3 * 10 ** 17
 ROLE = 4 * 10 ** 17
@@ -193,6 +196,10 @@ async def main():
         if failed != refused:
             problems.append("should have been refused" if refused else describe(*got[0]))
         broken.extend(f"{name}: {p}" for p in problems)
+        for _, kwargs in got:
+            if SAVE and kwargs.get("file"):
+                path = Path(SAVE) / (re.sub(r"\W+", "_", name).strip("_")[:60] + ("_slash" if name[0] == "/" else "") + ".png")
+                path.write_bytes(kwargs["file"].fp.getvalue())
         if SHOW:
             print(f"\n===== {name}")
             for args, kwargs in got:
