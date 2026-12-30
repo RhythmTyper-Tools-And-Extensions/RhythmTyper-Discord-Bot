@@ -32,7 +32,7 @@ PREFIX = [
     "!cs Alan1234", "m kizuna", "m 2 phut hon", "!m zzzzqqqq", "m fredom dive", "m stars>6 stars<6.5 bpm>180 length<1:30", "m sort=new status=ranked", "m keys=40 od>7 -s stars",
     "!m stars>abc", "!m stars>8 stars<3", "!m status=cool", "m king status=ranked", f"m https://rhythmtyper.net/map/{MAP}", "m", "mlb", "mlb +NC -s pp",
     "mlb Hard", "!mlb nodiff", f"mlb https://rhythmtyper.net/beatmap/{MAP}", "c", "c relikOS",
-    f"c https://rhythmtyper.net/map/{MAP}", "rec", "rec andrew", "rec NuzzyBat", "rec TeaShrimp", "rec winterries", "farm", "farm +NC", "farm", "farm reset", "f 180 relikOS", "!f 900 +HT relikOS", "farm +DT length<1:00 bpm>200", "!farm +RD", "!farm status=loved", "lb", "lb US", "lb score 45", "!lb zz", "slb", "tp", "countries", "daily", "account", "search kizuna",
+    f"c https://rhythmtyper.net/map/{MAP}", "rec", "rec andrew", "rec NuzzyBat", "rec TeaShrimp", "rec winterries", "rec +NM length<1:30", "rec improve", "rec improve +NC stars<7 relikOS", "!rec +RD", "!rec status=loved", "!rec stars>20", "farm", "farm +NC", "farm", "farm reset", "f 180 relikOS", "!f 900 +HT relikOS", "farm +DT length<1:00 bpm>200", "!farm +RD", "!farm status=loved", "lb", "lb US", "lb score 45", "!lb zz", "slb", "tp", "countries", "daily", "account", "search kizuna",
     "track relikOS -top 20", "tracked", "untrack relikOS", "!untrack relikOS", f"setdaily <#{CHANNEL}>", "stopdaily",
     "!link Alan1234", "notacommand",
 ]
@@ -43,7 +43,7 @@ SLASH = [
     ("firsts", {}), ("snipes", {}), ("compare", {"player": "relikOS"}), ("compare", {"player": "relikOS", "other": "NuzzyBat"}),
     ("whatif", {"pp": 250.5}), ("pp", {"goal": 3700}), ("map", {"search": "king", "status": "ranked"}), ("map", {}),
     ("map", {"min_stars": 7.0, "sort": "new"}), ("map", {"search": "bpm>200", "max_stars": 4.0, "status": "ranked"}), ("!map", {"min_stars": 9.0, "max_stars": 2.0}),
-    ("mapleaderboard", {"mods": "NC", "sort": "accuracy"}), ("recommend", {}), ("farm", {"mods": "NC", "pp": 200}), ("farm", {"filters": "stars<7 length<1:30"}), ("!farm", {"filters": "nonsense"}), ("leaderboard", {"country": "de", "rank": 22}),
+    ("mapleaderboard", {"mods": "NC", "sort": "accuracy"}), ("recommend", {}), ("recommend", {"improve": True, "filters": "length<1:00"}), ("recommend", {"mods": "HT"}), ("!recommend", {"filters": "nonsense"}), ("farm", {"mods": "NC", "pp": 200}), ("farm", {"reset": True}), ("farm", {"filters": "stars<7 length<1:30"}), ("!farm", {"filters": "nonsense"}), ("leaderboard", {"country": "de", "rank": 22}),
     ("leaderboard", {"sort": "score"}), ("records", {}), ("countryleaderboard", {}), ("serverleaderboard", {}), ("daily", {}),
     ("track", {"user": "NuzzyBat"}), ("tracklist", {}), ("untrack", {"user": "NuzzyBat"}), ("!verify", {}),
     ("!link", {"username": "Alan1234"}), ("help", {}), ("help", {"command": "top"}), ("ping", {}), ("uptime", {}), ("account", {}), ("dailychannel", {"channel": CHANNEL}), ("dailyrole", {"role": ROLE}), ("dailyoff", {}), ("!dailyoff", {}),
@@ -243,7 +243,7 @@ async def main():
     for i, c in enumerate(commands.values(), 1):
         c.id = 7000 + i
         bot._application_commands[str(c.id)] = c
-    kinds = {str: 3, int: 4, float: 10}
+    kinds = {str: 3, int: 4, bool: 5, float: 10}
 
     async def slash(command, options, channel_id=CHANNEL):
         refused, command = command.startswith("!"), command.lstrip("!")

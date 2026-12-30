@@ -25,7 +25,7 @@ Everything works as `/command` or `>command`, and `>help map` explains one comma
 | `map` | `>m kizuna`, `>m stars>6 bpm>180 length<1:30` | Search that forgives typos, with stars, mods and exact pp for 95% to 100%. Filters: `stars`, `bpm`, `length`, `od`, `keys`, `status`, `sort` |
 | `mapleaderboard` | `>mlb +NC` | A map's leaderboard |
 | `farm` | `>farm 150 +NC length<1:30` | Farm maps, the ones that raise your total pp the most first, new ones each time (`>farm reset` starts over), for a mod, a pp amount or `map` filters |
-| `recommend` | `>rec` | Ranked maps you haven't played that players with similar top plays have |
+| `recommend` | `>rec +NM length<1:30` | Ranked maps you haven't played that players with similar top plays have. `>rec improve` shows played ones where you could beat your pp |
 | `daily` | | Today's map |
 | `leaderboard` | `>lb US 50` | Global or country rankings |
 | `serverleaderboard` | `>slb` | Linked players in this server |

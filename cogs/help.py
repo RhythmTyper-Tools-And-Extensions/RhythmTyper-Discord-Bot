@@ -50,8 +50,11 @@ CATEGORIES = {
              "The ones that raise your total the most come first, and it shows new maps each time",
              "Farm maps are the ones far more players have in their top plays than other maps with those stars",
              "The pp is a guess from how you do on maps with similar stars")),
-        "recommend": Entry("New ranked maps that players like you have", "rec", (("rec", "for you"), ("rec NuzzyBat", "for them")),
-                           ("With fewer than 5 left, it adds maps where you could beat your score",)),
+        "recommend": Entry("New ranked maps that players like you have", "rec", (
+            ("rec", "maps you haven't played"), ("rec improve", "maps you've played where you could beat your pp"),
+            ("rec +NM length<1:30", "short ones with no mod"), ("rec improve +NC stars<7", "both together"), ("rec NuzzyBat", "for someone else")),
+            ("Filters: `stars`, `bpm`, `length`, `od`, `keys`, counted with the mod on",
+             "With fewer than 5 new ones left, it adds maps to improve on")),
     }),
     "Maps": ("🎵", {
         "map": Entry("Search maps, with stars and pp", "m", (

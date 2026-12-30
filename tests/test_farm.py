@@ -104,10 +104,18 @@ class FarmTest(unittest.TestCase):
                 {**mapset("e", chart("x", 3)), "playCount": 99}]
         unplayed = {(m["mapsetId"], d["name"]) for m in maps for d in m["difficulties"]} - {("e", "x")}
         liked = {("c", "x", "NC"): 2, ("e", "x", "NM"): 9, ("a", "x", "NM"): 1}
-        found = farm.suggest(maps, unplayed, {"min": 2, "max": 5}, liked)
+        found = farm.suggest(maps, unplayed, {"min": 2, "max": 5}, liked, self.search)
         self.assertEqual([(s.map["mapsetId"], s.difficulty["name"], s.speed) for s in found], [("c", "x", "NC"), ("a", "x", "NM"), ("b", "x", "NM")])
-        found = farm.suggest(maps, unplayed, {"min": 2, "max": 5}, {})
+        found = farm.suggest(maps, unplayed, {"min": 2, "max": 5}, {}, self.search)
         self.assertEqual([(s.map["mapsetId"], s.difficulty["name"]) for s in found], [("b", "x"), ("a", "y")])
+
+        def ids(text, speed=None, liked=liked):
+            return [s.map["mapsetId"] for s in farm.suggest(maps, unplayed, {"min": 2, "max": 5}, liked, mapsearch.read(text)[0], speed)]
+        self.assertEqual(ids("stars<4"), ["a", "b"])
+        self.assertEqual(ids("stars>8"), ["c"])  # 9 stars with NC, which is how they play it
+        self.assertEqual(ids("", "NC"), ["c"])
+        self.assertEqual(ids("", "NM"), ["a", "b"])
+        self.assertEqual(ids("", "HT"), [])
 
     def test_study_and_shown_maps_are_kept(self):
         db.init_db(":memory:")

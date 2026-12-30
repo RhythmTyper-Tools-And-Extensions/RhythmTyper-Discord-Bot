@@ -154,20 +154,22 @@ class Suggestion:
     liked: float
 
 
-def suggest(maps, unplayed, span, liked):
+def suggest(maps, unplayed, span, liked, search, speed=None):
     """One unplayed difficulty per map: what similar players have first, then the most played ones within span's stars.
 
     Similar players show what level fits, so theirs can have any stars. On the newest top plays of 213
     players, this got about twice as many right as the most played maps did.
+    `search` holds filters, as in find. speed limits it to one, otherwise it's the one similar players use most.
     """
     best = {}
     for m in maps:
         for d in m["difficulties"]:
             if (m["mapsetId"], d["name"]) not in unplayed or not d["starRating"]:
                 continue
-            by_speed = {s: liked.get((m["mapsetId"], d["name"], s), 0) for s in SPEEDS if difficulty_stars(d, s)}
+            by_speed = {s: liked.get((m["mapsetId"], d["name"], s), 0) for s in ([speed] if speed else SPEEDS)
+                        if difficulty_stars(d, s) and search.fits(m, d, SPEEDS[s])}
             total = sum(by_speed.values())
-            if not total and not span["min"] <= d["starRating"] <= span["max"]:
+            if not total and ((speed or "NM") not in by_speed or not span["min"] <= difficulty_stars(d, speed or "NM") <= span["max"]):
                 continue
             found = Suggestion(m, d, max(by_speed, key=by_speed.get), total)
             now = best.get(m["mapsetId"])

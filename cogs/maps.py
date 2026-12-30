@@ -15,11 +15,27 @@ from utils.views import OwnedView, send_list
 
 BOARD_SORTS = ["score", "pp", "accuracy", "misses"]
 HAS_BOARD = ("ranked", "qualified", "loved")
+FORMULA_CHANGED = "The game's pp formula just changed, so I can't work this out yet. I check for it by myself, so try again later."
 FEW = 5  # with fewer new maps than this, >rec adds ones to improve on
 
 
 def hardest(map_data):
     return max(map_data["difficulties"], key=lambda d: d["starRating"] or 0, default=None)
+
+
+def read_filters(text):
+    """The filters option of /farm and /recommend, which takes nothing else"""
+    search, rest = mapsearch.read(text or "")
+    if rest:
+        raise UserError(f"I don't know the filter `{rest[:60].replace('`', '')}`. Try `length<1:30 bpm>180`.")
+    return search
+
+
+def check_picking(mods, search):
+    if search.status or search.sort:
+        raise UserError("This only looks at ranked maps, best ones first, so `status` and `sort` do nothing here.")
+    if mods and set(mods) & set(modlib.UNRANKED):
+        raise UserError("Those mods are unranked, so they give no pp.")
 
 
 async def pp_table(map_data, difficulty, mods):
@@ -238,60 +254,80 @@ class Maps(commands.Cog):
 
     # --- recommend ---------------------------------------------------------
 
-    @commands.slash_command(name="recommend", description="New ranked maps that players like you have")
+    @commands.slash_command(name="recommend", description="New ranked maps that players like you have, or ones to beat your pp on")
+    @discord.option("improve", bool, description="Only maps you've played where you could beat your pp", required=False)
+    @discord.option("mods", str, description="Which speed to play at. DT counts the same as NC.", choices=["NM", "NC", "DT", "HT"], required=False)
+    @discord.option("filters", str, description="Like length<1:30 bpm>180 stars<7", required=False)
     @discord.option("user", str, description="Username or @mention", required=False, autocomplete=player_autocomplete)
-    async def recommend_slash(self, ctx, user=None):
-        await self._recommend(ctx, user)
+    async def recommend_slash(self, ctx, improve=False, mods=None, filters=None, user=None):
+        await self._recommend(ctx, user, modlib.parse(mods) if mods else None, read_filters(filters), improve)
 
     @commands.command(name="recommend", aliases=["rec"])
     async def recommend_prefix(self, ctx, *, text=""):
-        await self._recommend(ctx, parse(text).user)
+        search, rest = mapsearch.read(text)
+        words = rest.split()
+        improve = "improve" in (w.lower() for w in words)
+        args = parse(" ".join(w for w in words if w.lower() != "improve"))
+        await self._recommend(ctx, args.user, args.mods, search, improve)
 
-    async def _recommend(self, ctx, target):
+    async def _recommend(self, ctx, target, mods, search, improve):
+        check_picking(mods, search)
         await begin(ctx)
+        if improve and not await upkeep.stars_ok():
+            raise UserError(FORMULA_CHANGED)
         user_id = await resolve_player(ctx, target)
         profile, level, ranked = await asyncio.gather(
             api.profile(user_id), api.search_maps(recommendedFor=user_id, status="ranked", limit=1), api.ranked_maps())
         span = level["recommendedRange"]
         best, unplayed = await api.played(user_id, ranked)
+        name, speed = profile["username"], None if mods is None else farm.speed_of(mods)
 
         # Before the first study there's nothing to compare with, and it goes by stars alone
         players = (db.farm_study() or ({}, []))[1]
         liked = farm.liked_by_similar(profile["userId"], profile["topPlays"], players)
-        new = farm.suggest(ranked, unplayed, span, liked)
+        new = [] if improve else farm.suggest(ranked, unplayed, span, liked, search, speed)
         better = []
         if len(new) < FEW and await upkeep.stars_ok():
             skill = farm.read_skill(profile["topPlays"], await api.map_details(p["bid"] for p in profile["topPlays"]))
             if len(skill.plays) >= 5:
                 done = farm.only(ranked, lambda m, d: (m["mapsetId"], d["name"]) not in unplayed)
-                better = farm.find(done, profile["topPlays"], skill, skill.speeds, mapsearch.read("")[0], liked=liked)
-                better = sorted(better, key=lambda p: (p.gain >= 0.5, p.liked), reverse=True)[:FEW - len(new)]
+                better = farm.find(done, profile["topPlays"], skill, [speed] if speed else skill.speeds, search, liked=liked)
+                if not improve:
+                    better = sorted(better, key=lambda p: (p.gain >= 0.5, p.liked), reverse=True)[:FEW - len(new)]
+            elif improve:
+                raise UserError(f"**{fmt.escape(name)}** needs at least 5 ranked plays first, so I know what they could beat.")
         if not new and not better:
-            raise UserError(f"**{fmt.escape(profile['username'])}** has played every ranked map at their level!")
+            if search.filtered or mods is not None:
+                raise UserError(f"I found no map like that for **{fmt.escape(name)}**. Try other mods or fewer filters.")
+            raise UserError(f"I found no map where **{fmt.escape(name)}** would beat their pp right now." if improve
+                            else f"**{fmt.escape(name)}** has played every ranked map at their level!")
 
         def new_row(i, s):
-            mods = farm.SPEEDS[s.speed]
-            length = (s.difficulty["length"] or fmt.map_length(s.map)) / modlib.rate(mods)
-            return Row(s.map["songName"], s.difficulty["name"], f"{modlib.label(mods)}  by {s.map['mapper']}" if mods else f"by {s.map['mapper']}",
+            played = farm.SPEEDS[s.speed] if mods is None else mods
+            length = (s.difficulty["length"] or fmt.map_length(s.map)) / modlib.rate(played)
+            return Row(s.map["songName"], s.difficulty["name"], f"{modlib.label(played)}  by {s.map['mapper']}" if played else f"by {s.map['mapper']}",
                        str(i), f"{farm.difficulty_stars(s.difficulty, s.speed):.2f}★", f"{fmt.length(length)}  {s.map['playCount']:,} plays",
                        cover=s.difficulty["backgroundUrl"] or s.map["backgroundImageUrl"], link=fmt.map_url(s.map["mapsetId"]))
 
         def better_row(i, p):
             now = best.get((p.map["mapsetId"], p.difficulty["name"]), p.now)
-            return Row(p.map["songName"], p.difficulty["name"], f"{modlib.label(farm.SPEEDS[p.speed])}  {p.stars:.2f}★", str(i),
-                       f"about {p.pp:,.0f}pp", f"played, best so far {now:,.0f}pp",
+            return Row(p.map["songName"], p.difficulty["name"], f"{modlib.label(farm.SPEEDS[p.speed] if mods is None else mods)}  {p.stars:.2f}★",
+                       str(i), f"about {p.pp:,.0f}pp", f"+{p.gain:.2f}pp total, best now {now:,.0f}pp" if improve else f"played, best so far {now:,.0f}pp",
                        cover=p.difficulty["backgroundUrl"] or p.map["backgroundImageUrl"], color=c.BLUE, link=fmt.map_url(p.map["mapsetId"]))
 
-        new = new[:25]
+        new, better = new[:25], better[:100]
         rows = [new_row(i, m) for i, m in enumerate(new, 1)] + [better_row(i, p) for i, p in enumerate(better, len(new) + 1)]
-        name = profile["username"]
-        if better and not new:
-            about = f"{name} played everything at their level, so here's what to improve"
+        if improve:
+            about = f"Maps {name} played and could get more pp on, most total pp first"
+        elif better and not new:
+            about = f"{name} played everything that fits, so here's what to improve"
         elif liked:
             about = f"New to {name}, and in the top plays of similar players"
         else:
             about = f"Around {max(span['min'], 0):.1f} to {span['max']:.1f}★, going by {name}'s best plays"
-        head = Head("Maps to try", about, f"{len(new)} new, {len(better)} to improve" if better else "", avatar=profile["profilePictureUrl"])
+        title = ("Maps to improve" if improve else "Maps to try") + (f" {modlib.label(mods)}" if mods is not None else "")
+        note = f"{len(better)} map{'s' if len(better) != 1 else ''}" if improve else f"{len(new)} new, {len(better)} to improve" if better else ""
+        head = Head(title, about, note, avatar=profile["profilePictureUrl"])
 
         async def page(items, start):
             return await list_card(head, items)
@@ -308,10 +344,7 @@ class Maps(commands.Cog):
     async def farm_slash(self, ctx, mods=None, pp=None, filters=None, user=None, reset=False):
         if reset:
             return await self._farm_reset(ctx)
-        search, rest = mapsearch.read(filters or "")
-        if rest:
-            raise UserError(f"I don't know the filter `{rest[:60].replace('`', '')}`. Try `length<1:30 bpm>180`.")
-        await self._farm(ctx, user, modlib.parse(mods) if mods else None, pp, search)
+        await self._farm(ctx, user, modlib.parse(mods) if mods else None, pp, read_filters(filters))
 
     @commands.command(name="farm", aliases=["f"])
     async def farm_prefix(self, ctx, *, text=""):
@@ -330,15 +363,12 @@ class Maps(commands.Cog):
         await ctx.respond("Done, `farm` starts from the best maps again.")
 
     async def _farm(self, ctx, target, mods, amount, search):
-        if search.status or search.sort:
-            raise UserError("This only looks at ranked maps, best ones first, so `status` and `sort` do nothing here.")
-        if mods and set(mods) & set(modlib.UNRANKED):
-            raise UserError("Those mods are unranked, so they give no pp.")
+        check_picking(mods, search)
         if amount is not None and not 1 <= amount <= 2000:
             raise UserError("Give a pp value between 1 and 2000.")
         await begin(ctx)
         if not await upkeep.stars_ok():
-            raise UserError("The game's pp formula just changed, so I can't work this out yet. I check for it by myself, so try again later.")
+            raise UserError(FORMULA_CHANGED)
         studied = db.farm_study()
         if not studied:
             raise UserError("I'm still finding out which maps are farm maps. That takes about 10 minutes after my first start, so try again soon.")
