@@ -24,6 +24,7 @@ Everything works as `/command` or `>command`, and `>help map` explains one comma
 | `pp` | `>pp 3000` | The play needed to reach a pp total |
 | `map` | `>m kizuna`, `>m stars>6 bpm>180 length<1:30` | Search that forgives typos, with stars, mods and exact pp for 95% to 100%. Filters: `stars`, `bpm`, `length`, `od`, `keys`, `status`, `sort` |
 | `mapleaderboard` | `>mlb +NC` | A map's leaderboard |
+| `farm` | `>farm 150 +NC length<1:30` | Ranked maps that would raise your pp the most, for a mod, a pp amount or `map` filters |
 | `recommend` | `>rec` | Ranked maps at your level you haven't played |
 | `daily` | | Today's map |
 | `leaderboard` | `>lb US 50` | Global or country rankings |
@@ -81,6 +82,7 @@ It only reads from Postgres, and it's safe to run twice.
 - `cogs/` holds the commands. The slash and `>` versions of a command both call one shared method.
 - `utils/api.py` is the only place that talks to RhythmTyper. The game is [open source](https://github.com/andrewli336/RhythmTyper), and its routes are in `functions/src/routes`. Some of them share a budget of **1000 requests an hour**, so everything is cached.
 - `utils/pp.py` works out pp from existing scores. It copies version `10.0.0` of the game's formula. If the game changes its formula, FC and per-accuracy pp hide themselves until this file is updated.
+- `utils/upkeep.py` checks every hour whether the game changed its pp or star formula, reads the new numbers, and uses them once they match real scores. Once a day it also checks the API answers the commands need. It messages the bot's owner when something changed or broke. If the formula works in a new way, `_PP_END` and `_STAR_END` there are what to update.
 - `utils/list_card.py` is the picture every list answers with. A new list only has to fill in its rows.
 - `utils/canvas.py` draws the image cards, with the game's own font and colours. The fonts are in `assets/fonts`, so cards look the same on every machine.
 - `utils/db.py` is the SQLite storage. Back up `data/bot.db` and you've backed up everything.

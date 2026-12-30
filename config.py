@@ -21,6 +21,7 @@ DB_PATH = Path(os.getenv("DB_PATH") or ROOT / "data" / "bot.db")
 DAILY_HOUR_UTC = int(os.getenv("DAILY_HOUR_UTC", "12"))
 
 TRACK_INTERVAL_MINUTES = 5
+UPKEEP_MINUTES = 60  # how often it looks for a new pp formula
 MAX_TRACKED_PER_GUILD = 20
 
 grade_emojis = {

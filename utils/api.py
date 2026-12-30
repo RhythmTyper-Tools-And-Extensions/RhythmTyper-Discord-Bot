@@ -24,6 +24,9 @@ _in_flight: dict = {}
 _blocked_until = {"read": 0.0, "board": 0.0}
 
 
+_ranked = (0.0, [])  # when it was loaded, and the maps
+
+
 def _get_session():
     global _session
     if _session is None or _session.closed:
@@ -201,5 +204,40 @@ async def user_scores_on(difficulty_id, user_id):
     return data["scores"]
 
 
-async def pp_version():
-    return ((await _call("/v2/formulas/current", ttl=3600)).get("pp") or {}).get("version")
+async def _formula_version(kind, fresh):
+    return ((await _call("/v2/formulas/current", ttl=3600, fresh=fresh)).get(kind) or {}).get("version")
+
+
+async def pp_version(fresh=False):
+    return await _formula_version("pp", fresh)
+
+
+async def star_version(fresh=False):
+    return await _formula_version("starRating", fresh)
+
+
+async def formula_code():
+    """The code of the game's (pp, star) formulas"""
+    return [(await _call(f"/v2/formulas/{kind}/current", ttl=0))["code"] for kind in ("pp", "starRating")]
+
+
+def forget():
+    """Drops every kept answer"""
+    global _ranked
+    _cache.clear()
+    _ranked = (0.0, [])
+
+
+async def ranked_maps():
+    """Every ranked map, newest first, kept for half an hour"""
+    global _ranked
+    if time.monotonic() - _ranked[0] > 1800 or not _ranked[1]:
+        maps, cursor = [], None
+        while True:
+            page = await search_maps(status="ranked", sortBy="rankedDate", limit=50, cursor=cursor)
+            maps += page["maps"]
+            cursor = page.get("nextCursor")
+            if not page["hasMore"] or not cursor:
+                break
+        _ranked = time.monotonic(), maps
+    return _ranked[1]

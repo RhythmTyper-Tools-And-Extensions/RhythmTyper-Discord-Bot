@@ -18,13 +18,7 @@ async def daily_map(day):
     row = db.fetchrow("SELECT map_id FROM daily_maps WHERE day = ?", day)
     if row:
         return await api.get_map(row["map_id"])
-    maps, cursor = [], None
-    while True:
-        data = await api.search_maps(status="ranked", sortBy="rankedDate", limit=50, cursor=cursor)
-        maps += data["maps"]
-        cursor = data.get("nextCursor")
-        if not data["hasMore"] or not cursor:
-            break
+    maps = await api.ranked_maps()
     if not maps:
         raise ApiError("There are no ranked maps to pick from.")
     used = [r["map_id"] for r in db.fetch("SELECT map_id FROM daily_maps ORDER BY day DESC LIMIT ?", len(maps) - 1)]

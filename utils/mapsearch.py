@@ -3,7 +3,7 @@ import asyncio, re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
-from utils import api, fmt
+from utils import api, fmt, mods as modlib
 from utils.errors import UserError
 
 STATUSES = ["all", "ranked", "qualified", "loved", "unranked", "custom", "nominated"]
@@ -43,9 +43,10 @@ class Search:
             raise UserError(f"No map can fit that `{name}` range.")
         self.ranges[name] = [low, high]
 
-    def fits(self, map_data, difficulty):
-        values = {"stars": difficulty["starRating"] or 0, "od": difficulty["overallDifficulty"] or 0,
-                  "bpm": map_data["bpm"] or 0, "length": difficulty["length"] or fmt.map_length(map_data)}
+    def fits(self, map_data, difficulty, mods=()):
+        rate = modlib.rate(mods)
+        values = {"stars": modlib.stars(difficulty, mods), "od": modlib.od(difficulty, mods) or 0,
+                  "bpm": (map_data["bpm"] or 0) * rate, "length": (difficulty["length"] or fmt.map_length(map_data)) / rate}
         return (all(low <= values[name] <= high for name, (low, high) in self.ranges.items())
                 and (not self.keys or str(difficulty["keyCount"]) == self.keys))
 

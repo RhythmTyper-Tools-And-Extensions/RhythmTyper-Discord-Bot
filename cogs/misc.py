@@ -1,7 +1,7 @@
 from discord.ext import bridge, commands
 
 import config
-from utils import db
+from utils import db, pp, upkeep
 
 
 class Misc(commands.Cog):
@@ -27,7 +27,10 @@ class Misc(commands.Cog):
 
     @bridge.bridge_command(name="uptime", description="How long the bot has been running")
     async def uptime(self, ctx):
-        await ctx.respond(f"I started <t:{int(config.start_time)}:R>, on <t:{int(config.start_time)}:f>.")
+        text = f"I started <t:{int(config.start_time)}:R>, on <t:{int(config.start_time)}:f>."
+        if upkeep.checked_at:
+            text += f"\nMy pp maths matched the game (formula {pp.formula().pp_version}) <t:{upkeep.checked_at}:R>."
+        await ctx.respond(text)
 
 
 def setup(bot):

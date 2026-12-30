@@ -50,6 +50,11 @@ CREATE TABLE IF NOT EXISTS daily_maps (
     day TEXT PRIMARY KEY,
     map_id TEXT NOT NULL
 );
+-- What the owner was already told, so a restart doesn't repeat it
+CREATE TABLE IF NOT EXISTS notices (
+    key TEXT PRIMARY KEY,
+    told_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS trackers (
     channel_id INTEGER NOT NULL,
     user_id TEXT NOT NULL,

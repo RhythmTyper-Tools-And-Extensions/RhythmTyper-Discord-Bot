@@ -1,13 +1,13 @@
-import asyncio
+import asyncio, re
 
 import discord
 from discord.ext import commands
 
 import config
-from utils import api, db, fmt, mapsearch, mods as modlib, pp as ppmath
+from utils import api, db, farm, fmt, mapsearch, mods as modlib, pp as ppmath, upkeep
 from utils.args import MAP_LINK, Args, parse
 from utils.checks import begin
-from utils.errors import ApiError, UserError
+from utils.errors import UserError
 from utils.list_card import Head, Row, list_card
 from utils.map_card import ACCURACIES, map_card
 from utils.resolve import player_autocomplete, resolve_player
@@ -22,17 +22,11 @@ def hardest(map_data):
 
 
 async def pp_table(map_data, difficulty, mods):
-    """The pp at each accuracy on the card, worked out from the best score with those mods, or None"""
-    if map_data["status"] != "ranked":
+    """The pp at each accuracy on the card, or None"""
+    if map_data["status"] != "ranked" or not await upkeep.stars_ok():
         return None
-    try:
-        if await api.pp_version() != ppmath.FORMULA_VERSION:
-            return None
-        board = await api.map_board(map_data["mapsetId"], difficulty["name"], ",".join(mods), "pp", 1)
-    except ApiError:
-        return None
-    strain = board and ppmath.strain_of(board[0]["pp"], board[0]["acc"], board[0]["judgments"])
-    return [ppmath.pp_for(strain, accuracy) for accuracy in ACCURACIES] if strain else None
+    stars = difficulty.get("starRating" + ("NC" if mods else ""))
+    return [ppmath.pp_for(ppmath.strain_from_stars(stars), accuracy) for accuracy in ACCURACIES] if stars else None
 
 
 async def draw_map(map_data, difficulty):
@@ -274,6 +268,67 @@ class Maps(commands.Cog):
                 "Maps to try", f"Around {max(span['min'], 0):.1f} to {span['max']:.1f}★, going by {profile['username']}'s best plays",
                 avatar=profile["profilePictureUrl"]), rows)
         await send_list(ctx, data["maps"], page)
+
+    # --- farm --------------------------------------------------------------
+
+    @commands.slash_command(name="farm", description="Ranked maps that would raise your pp the most")
+    @discord.option("mods", str, description="Which speed to play at. DT counts the same as NC.", choices=["NM", "NC", "DT", "HT"], required=False)
+    @discord.option("pp", int, description="Maps worth about this much for you", min_value=1, max_value=2000, required=False)
+    @discord.option("filters", str, description="Like length<1:30 bpm>180 stars<7", required=False)
+    @discord.option("user", str, description="Username or @mention", required=False, autocomplete=player_autocomplete)
+    async def farm_slash(self, ctx, mods=None, pp=None, filters=None, user=None):
+        search, rest = mapsearch.read(filters or "")
+        if rest:
+            raise UserError(f"I don't know the filter `{rest[:60].replace('`', '')}`. Try `length<1:30 bpm>180`.")
+        await self._farm(ctx, user, modlib.parse(mods) if mods else None, pp, search)
+
+    @commands.command(name="farm", aliases=["f"])
+    async def farm_prefix(self, ctx, *, text=""):
+        search, rest = mapsearch.read(text)
+        amount = re.search(r"(?<!\S)(\d{1,4})(?:pp)?(?!\S)", rest, re.I)
+        if amount:
+            rest = rest[:amount.start()] + rest[amount.end():]
+        args = parse(rest)
+        await self._farm(ctx, args.user, args.mods, amount and int(amount[1]), search)
+
+    async def _farm(self, ctx, target, mods, amount, search):
+        if search.status or search.sort:
+            raise UserError("This only looks at ranked maps, best ones first, so `status` and `sort` do nothing here.")
+        if mods and set(mods) & set(modlib.UNRANKED):
+            raise UserError("Those mods are unranked, so they give no pp.")
+        if amount is not None and not 1 <= amount <= 2000:
+            raise UserError("Give a pp value between 1 and 2000.")
+        await begin(ctx)
+        if not await upkeep.stars_ok():
+            raise UserError("The game's pp formula just changed, so I can't work this out yet. I check for it by myself, so try again later.")
+        profile = await api.profile(await resolve_player(ctx, target))
+        details, maps = await asyncio.gather(api.map_details(p["bid"] for p in profile["topPlays"]), api.ranked_maps())
+        skill = farm.read_skill(profile["topPlays"], details)
+        name = fmt.escape(profile["username"])
+        if len(skill.plays) < 5:
+            raise UserError(f"**{name}** needs at least 5 ranked plays first, so I know what fits. `{config.PREFIX}m status=ranked stars<3` has easy ones.")
+        speeds = skill.speeds if mods is None else [farm.speed_of(mods)]
+        picks = farm.find(maps, profile["topPlays"], skill, speeds, search, amount)
+        if not picks:
+            ways = ["other mods"] + ["another pp amount"] * bool(amount) + ["fewer filters"] * bool(search.filtered)
+            raise UserError(f"I found no map like that which would raise **{name}**'s pp. Try {' or '.join(ways)}.")
+
+        def row(i, p):
+            played = farm.SPEEDS[p.speed] if mods is None else mods
+            rate = modlib.rate(played)
+            length = (p.difficulty["length"] or fmt.map_length(p.map)) / rate
+            return Row(p.map["songName"], p.difficulty["name"],
+                       f"{modlib.label(played)}  {p.stars:.2f}★  {fmt.length(length)}  {fmt.number(round((p.map['bpm'] or 0) * rate))} BPM",
+                       str(i), f"about {p.pp:,.0f}pp", f"+{p.gain:.2f}pp total" + (f", best now {p.now:,.0f}pp" if p.now else ""),
+                       cover=p.difficulty["backgroundUrl"] or p.map["backgroundImageUrl"], link=fmt.map_url(p.map["mapsetId"]))
+
+        what = "Maps to farm" + (f" {modlib.label(mods)}" if mods is not None else "") + (f" for {amount:,}pp" if amount else "")
+        head = Head(what, f"What {profile['username']} would get, going by how they do at those stars",
+                    f"{len(picks)} map{'s' if len(picks) != 1 else ''}", avatar=profile["profilePictureUrl"])
+
+        async def page(items, start):
+            return await list_card(head, [row(start + i, p) for i, p in enumerate(items, 1)])
+        await send_list(ctx, picks[:100], page)
 
 
 def setup(bot):

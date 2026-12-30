@@ -4,11 +4,11 @@ from collections import Counter
 import discord
 from discord.ext import commands
 
-from utils import api, canvas as c, db, fmt, mods as modlib, pp as ppmath
+from utils import api, canvas as c, db, fmt, mods as modlib, pp as ppmath, upkeep
 from utils.args import Args, parse
 from utils.checks import begin
 from utils.compare_card import compare_card
-from utils.errors import ApiError, NotFound, UserError
+from utils.errors import NotFound, UserError
 from utils.list_card import Head, Row, list_card
 from utils.resolve import player_autocomplete, resolve_player
 from utils.score_card import score_card
@@ -37,13 +37,6 @@ def pick_sort(name, default="pp"):
     return name
 
 
-async def estimates_ok():
-    try:
-        return await api.pp_version() == ppmath.FORMULA_VERSION
-    except ApiError:
-        return False
-
-
 async def score_details(play):
     """(map, difficulty, (pp, accuracy) for an FC), each None when unknown"""
     map_data, difficulty = None, None
@@ -52,7 +45,7 @@ async def score_details(play):
         difficulty = fmt.find_difficulty(map_data["difficulties"], play["diff"])
     except NotFound:
         pass  # the map was deleted, but the score is still worth showing
-    fc = ppmath.if_fc(play["pp"], play["acc"], play["judgments"]) if play.get("pp") and await estimates_ok() else None
+    fc = ppmath.if_fc(play["pp"], play["acc"], play["judgments"]) if play.get("pp") and await upkeep.pp_ok() else None
     return map_data, difficulty, fc
 
 

@@ -32,7 +32,7 @@ PREFIX = [
     "!cs Alan1234", "m kizuna", "m 2 phut hon", "!m zzzzqqqq", "m fredom dive", "m stars>6 stars<6.5 bpm>180 length<1:30", "m sort=new status=ranked", "m keys=40 od>7 -s stars",
     "!m stars>abc", "!m stars>8 stars<3", "!m status=cool", "m king status=ranked", f"m https://rhythmtyper.net/map/{MAP}", "m", "mlb", "mlb +NC -s pp",
     "mlb Hard", "!mlb nodiff", f"mlb https://rhythmtyper.net/beatmap/{MAP}", "c", "c relikOS",
-    f"c https://rhythmtyper.net/map/{MAP}", "rec", "lb", "lb US", "lb score 45", "!lb zz", "slb", "tp", "countries", "daily", "account", "search kizuna",
+    f"c https://rhythmtyper.net/map/{MAP}", "rec", "farm", "farm +NC", "f 180 relikOS", "!f 900 +HT relikOS", "farm +DT length<1:00 bpm>200", "!farm +RD", "!farm status=loved", "lb", "lb US", "lb score 45", "!lb zz", "slb", "tp", "countries", "daily", "account", "search kizuna",
     "track relikOS -top 20", "tracked", "untrack relikOS", "!untrack relikOS", f"setdaily <#{CHANNEL}>", "stopdaily",
     "!link Alan1234", "notacommand",
 ]
@@ -43,7 +43,7 @@ SLASH = [
     ("firsts", {}), ("snipes", {}), ("compare", {"player": "relikOS"}), ("compare", {"player": "relikOS", "other": "NuzzyBat"}),
     ("whatif", {"pp": 250.5}), ("pp", {"goal": 3700}), ("map", {"search": "king", "status": "ranked"}), ("map", {}),
     ("map", {"min_stars": 7.0, "sort": "new"}), ("map", {"search": "bpm>200", "max_stars": 4.0, "status": "ranked"}), ("!map", {"min_stars": 9.0, "max_stars": 2.0}),
-    ("mapleaderboard", {"mods": "NC", "sort": "accuracy"}), ("recommend", {}), ("leaderboard", {"country": "de", "rank": 22}),
+    ("mapleaderboard", {"mods": "NC", "sort": "accuracy"}), ("recommend", {}), ("farm", {"mods": "NC", "pp": 200}), ("farm", {"filters": "stars<7 length<1:30"}), ("!farm", {"filters": "nonsense"}), ("leaderboard", {"country": "de", "rank": 22}),
     ("leaderboard", {"sort": "score"}), ("records", {}), ("countryleaderboard", {}), ("serverleaderboard", {}), ("daily", {}),
     ("track", {"user": "NuzzyBat"}), ("tracklist", {}), ("untrack", {"user": "NuzzyBat"}), ("!verify", {}),
     ("!link", {"username": "Alan1234"}), ("help", {}), ("help", {"command": "top"}), ("ping", {}), ("uptime", {}), ("account", {}), ("dailychannel", {"channel": CHANNEL}), ("dailyrole", {"role": ROLE}), ("dailyoff", {}), ("!dailyoff", {}),
