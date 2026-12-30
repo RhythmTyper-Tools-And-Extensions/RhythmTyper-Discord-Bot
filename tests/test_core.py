@@ -26,6 +26,14 @@ class PP(unittest.TestCase):
         self.assertIsNone(pp.if_fc(200, 100, {"perfect": 100, "miss": 0}))
         self.assertIsNone(pp.if_fc(0, 90, {"perfect": 100, "miss": 3}))
 
+    def test_accuracy_for_is_just_enough(self):
+        strain = pp.strain_of(*self.A)
+        for goal in (50, 109, 200.123, strain):
+            needed = pp.accuracy_for(goal, strain)
+            self.assertGreaterEqual(pp.pp_for(strain, needed), goal - 1e-6)
+            self.assertLess(pp.pp_for(strain, needed - 0.11), goal)
+        self.assertEqual((pp.accuracy_for(strain, strain), pp.accuracy_for(strain * 2, strain), pp.accuracy_for(0, strain)), (100, 100, 0))
+
     def test_all_misses(self):
         self.assertIsNone(pp.strain_of(0, 0, {"miss": 10}))
 

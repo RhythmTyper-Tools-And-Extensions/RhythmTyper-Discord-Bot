@@ -55,10 +55,13 @@ class Skill:
         self.reach = hardest[min(_REACH, len(hardest) // 4)] if hardest else 0
         self.speeds = [s for s in SPEEDS if s == "NM" or sum(speed == s for _, _, speed in plays) >= _ENOUGH]
 
-    def share(self, stars, speed):
+    def share(self, stars, speed, ease=1):
+        """ease is how much more a map gives than its stars suggest, which counts up to what their good plays reach"""
         same = [p for p in self.plays if p[2] == speed]
         near = sorted(same if len(same) >= _ENOUGH else self.plays, key=lambda p: abs(p[0] - stars))[:_NEIGHBOURS]
-        return median(share for _, share, _ in near)
+        shares = sorted(share for _, share, _ in near)
+        usual = median(shares)
+        return min(usual * ease, max(shares[-2:][0], usual))
 
 
 def read_skill(top_plays, details):
@@ -207,7 +210,7 @@ def find(maps, top_plays, skill, speeds, search, target=None, known=None, liked=
                     if (m["mapsetId"], d["name"], speed) not in known:
                         continue
                     ease = known[m["mapsetId"], d["name"], speed][1]
-                worth = ppmath.strain_from_stars(stars) * min(skill.share(stars, speed) * ease, 1)
+                worth = ppmath.strain_from_stars(stars) * skill.share(stars, speed, ease)
                 if worth <= now or (target and abs(worth - target) > max(target * 0.08, 3)):
                     continue
                 rest = list(values)

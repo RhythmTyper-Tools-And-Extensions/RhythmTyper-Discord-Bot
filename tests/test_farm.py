@@ -63,7 +63,15 @@ class FarmTest(unittest.TestCase):
         maps = [mapset("a", chart("x", 4.4)), mapset("b", chart("x", 4.4))]
         plain, = [p for p in farm.find(maps, self.plays, self.skill, ["NM"], self.search) if p.map["mapsetId"] == "b"]
         pick, = farm.find(maps, self.plays, self.skill, ["NM"], self.search, known={("b", "x", "NM"): (9, 1.2)})
-        self.assertAlmostEqual(pick.pp, plain.pp * 1.2)
+        self.assertAlmostEqual(pick.pp, plain.pp)  # they always get the same, so nothing says they could do better
+
+    def test_ease_counts_up_to_what_good_plays_reach(self):
+        skill = farm.Skill([(4, share, "NM") for share in (0.5, 0.5, 0.5, 0.5, 0.5, 0.6, 0.6, 0.7, 0.9)])
+        self.assertAlmostEqual(skill.share(4, "NM"), 0.5)
+        self.assertAlmostEqual(skill.share(4, "NM", 1.2), 0.6)
+        self.assertAlmostEqual(skill.share(4, "NM", 1.9), 0.7)  # not the single best one, that can be luck
+        self.assertAlmostEqual(skill.share(4, "NM", 0.9), 0.45)
+        self.assertAlmostEqual(farm.Skill([(4, 0.5, "NM")]).share(4, "NM", 1.5), 0.5)
 
     def test_study_finds_popular_and_generous_maps(self):
         maps = [mapset(f"m{i}", chart("x", 3 + i / 50, 5 + i / 50)) for i in range(100)]

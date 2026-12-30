@@ -31,6 +31,16 @@ def read_filters(text):
     return search
 
 
+def aim(pick):
+    """What to go for on a farm.Pick, like 182pp at 94.2% FC"""
+    return f"{pick.pp:,.0f}pp at {ppmath.accuracy_for(pick.pp, ppmath.strain_from_stars(pick.stars)):.1f}% FC"
+
+
+def beats(pick, old):
+    """From which accuracy the old pp is beaten"""
+    return f"over {ppmath.accuracy_for(old, ppmath.strain_from_stars(pick.stars)):.1f}% beats {old:,.0f}pp"
+
+
 def check_picking(mods, search):
     if search.status or search.sort:
         raise UserError("This only looks at ranked maps, best ones first, so `status` and `sort` do nothing here.")
@@ -312,7 +322,7 @@ class Maps(commands.Cog):
         def better_row(i, p):
             now = best.get((p.map["mapsetId"], p.difficulty["name"]), p.now)
             return Row(p.map["songName"], p.difficulty["name"], f"{modlib.label(farm.SPEEDS[p.speed] if mods is None else mods)}  {p.stars:.2f}★",
-                       str(i), f"about {p.pp:,.0f}pp", f"+{p.gain:.2f}pp total, best now {now:,.0f}pp" if improve else f"played, best so far {now:,.0f}pp",
+                       str(i), aim(p), (f"+{p.gain:.2f}pp total, " if improve else "played, ") + beats(p, now),
                        cover=p.difficulty["backgroundUrl"] or p.map["backgroundImageUrl"], color=c.BLUE, link=fmt.map_url(p.map["mapsetId"]))
 
         new, better = new[:25], better[:100]
@@ -392,7 +402,7 @@ class Maps(commands.Cog):
             length = (p.difficulty["length"] or fmt.map_length(p.map)) / rate
             return Row(p.map["songName"], p.difficulty["name"],
                        f"{modlib.label(played)}  {p.stars:.2f}★  {fmt.length(length)}  {fmt.number(round((p.map['bpm'] or 0) * rate))} BPM",
-                       str(i), f"about {p.pp:,.0f}pp", f"+{p.gain:.2f}pp total" + (f", best now {p.now:,.0f}pp" if p.now else ""),
+                       str(i), aim(p), f"+{p.gain:.2f}pp total" + (f", {beats(p, p.now)}" if p.now else ""),
                        cover=p.difficulty["backgroundUrl"] or p.map["backgroundImageUrl"], link=fmt.map_url(p.map["mapsetId"]))
 
         seen = db.farm_seen(ctx.author.id, profile["userId"])

@@ -8,6 +8,7 @@ from utils.errors import UserError
 from utils.views import OwnedView
 
 P = config.PREFIX
+AIM = "`94.2% FC` is the accuracy to aim for with a full combo. With misses you need about 1 to 2% more"
 MODS = "`+NC` only plays with those mods, `+NM` for none"
 PLAYER = "Add a username or @mention to see someone else"
 
@@ -49,12 +50,12 @@ CATEGORIES = {
             ("Filters: `stars`, `bpm`, `length`, `od`, `keys`, counted with the mod on",
              "The ones that raise your total the most come first, and it shows new maps each time",
              "Farm maps are the ones far more players have in their top plays than other maps with those stars",
-             "The pp is a guess from how you do on maps with similar stars")),
+             "The pp is a guess from how you do on maps with similar stars", AIM)),
         "recommend": Entry("New ranked maps that players like you have", "rec", (
             ("rec", "maps you haven't played"), ("rec improve", "maps you've played where you could beat your pp"),
             ("rec +NM length<1:30", "short ones with no mod"), ("rec improve +NC stars<7", "both together"), ("rec NuzzyBat", "for someone else")),
             ("Filters: `stars`, `bpm`, `length`, `od`, `keys`, counted with the mod on",
-             "With fewer than 5 new ones left, it adds maps to improve on")),
+             "With fewer than 5 new ones left, it adds maps to improve on", AIM)),
     }),
     "Maps": ("🎵", {
         "map": Entry("Search maps, with stars and pp", "m", (

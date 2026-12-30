@@ -5,6 +5,7 @@ the difficulty and its speed mod. Stars come from the same number as strain, so 
 any score give us strain, and strain gives the pp of every result on that difficulty.
 Stars are often rounded, which makes a score the more exact of the two.
 """
+import math
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
@@ -84,6 +85,12 @@ def strain_from_stars(stars):
 
 def pp_for(strain, accuracy, misses=0, total=0):
     return strain * (accuracy / 100) ** _formula.acc_power * _miss_penalty(misses, total)
+
+
+def accuracy_for(pp, strain):
+    """The accuracy a full combo needs for this much pp, rounded up so that it's always enough. At most 100."""
+    needed = 100 * (pp / strain) ** (1 / _formula.acc_power)
+    return min(math.ceil(needed * 10 - 1e-6) / 10, 100.0)
 
 
 def if_fc(pp, accuracy, judgments):
