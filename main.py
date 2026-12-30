@@ -1,104 +1,79 @@
-import discord, dotenv, os, platform, asyncio
-from discord.ext.bridge import Bot
-from utils.logger import info, warn, error, debug
-from utils.db import init_db, close_db, cleanup_link_codes
-from asyncio import Task
-from typing import Optional
+import os, platform, sys
 
-shutdown_called = False
-cleanup_task: Optional[Task] = None
+import discord
+from discord.ext import bridge, commands
+
+import config
+from utils import api, db
+from utils.errors import ApiError, UserError
+from utils.fmt import error_embed
+from utils.logger import error, exception, info, warn
 
 
-dotenv.load_dotenv()
-
-intents = discord.Intents.default()
-intents.message_content = True
-
-bot = Bot(command_prefix=">", intents=intents)
-
-for filename in os.listdir("./cogs"):
-    if filename.endswith(".py"):
+class RhythmBot(bridge.Bot):
+    async def on_ready(self):
+        # Discord calls this again after every reconnect, so nothing is set up here
+        info(f"Ready as {self.user} in {len(self.guilds)} servers "
+             f"(Python {platform.python_version()}, py-cord {discord.__version__})")
         try:
-            bot.load_extension(f"cogs.{filename[:-3]}")
-            info(f"Loaded cog: {filename}")
-        except Exception as e:
-            error(f"Failed to load cog {filename}: {e}")
+            await api.players()  # makes the first command and the username suggestions fast
+        except ApiError as e:
+            warn(f"RhythmTyper's API isn't reachable: {e}")
 
-RESET = "\033[0m"
-BOLD = "\033[1m"
-DIM = "\033[90m"
-ACCENT = "\033[96m"
+    async def close(self):
+        await super().close()
+        await api.close_api()
+        db.close_db()
 
-@bot.event
-async def on_ready():
-    global cleanup_task
+    async def on_command_error(self, ctx, err):
+        if not isinstance(err, commands.CommandNotFound):
+            await self._report(ctx, err)
 
-    try:
-        await init_db()
-    except Exception as e:
-        warn(f"Database unavailable on startup: {e}")
+    async def on_application_command_error(self, ctx, err):
+        await self._report(ctx, err)
 
-    from utils.db import _pool
-    if _pool:
-        cleanup_task = bot.loop.create_task(cleanup_link_codes())
-
-    latency = round(bot.latency * 1000)
-    users = sum(g.member_count or 0 for g in bot.guilds)
-
-    info("Bot started")
-
-    print()
-    print(f"{BOLD}[READY]{RESET} {bot.user}")
-    print()
-
-    def row(label, value):
-        print(f"  {DIM}{label:<10}{RESET}: {value}")
-
-    row("Servers", len(bot.guilds))
-    row("Users", users)
-    row("Latency", f"{latency} ms")
-
-    print()
-    row("Python", platform.python_version())
-    row("py-cord", discord.__version__)
-    row("Platform", f"{platform.system()} {platform.release()}")
-    print()
-
-
-async def shutdown():
-    global shutdown_called
-    if shutdown_called:
-        return
-    shutdown_called = True
-
-    info("Shutting down...")
-
-    if cleanup_task:
-        cleanup_task.cancel()
+    async def _report(self, ctx, err):
+        cause = getattr(err, "original", err)
+        if isinstance(cause, UserError):
+            message = str(cause)
+        elif isinstance(cause, commands.MissingRequiredArgument):
+            message = f"You're missing the **{cause.param.name.replace('_', ' ')}**. See `{config.PREFIX}help`."
+        elif isinstance(cause, commands.UserInputError):
+            message = f"I couldn't read that. See `{config.PREFIX}help`."
+        elif isinstance(cause, (commands.CheckFailure, discord.CheckFailure)):
+            message = "You can't use that here."
+        else:
+            exception(f"{ctx.command} failed", cause)
+            message = "Something broke on my side, sorry. Try again in a bit."
         try:
-            await cleanup_task
-        except asyncio.CancelledError:
-            pass
+            await ctx.respond(embed=error_embed(message), ephemeral=True)
+        except discord.HTTPException as e:
+            warn(f"Couldn't report an error: {e}")
 
+
+def create_bot():
+    intents = discord.Intents.default()
+    intents.message_content = True
+    bot = RhythmBot(
+        command_prefix=config.PREFIX, intents=intents, help_command=None, case_insensitive=True,
+        # Names and titles come from players, so nothing pings unless a message asks for it
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
+    for path in sorted((config.ROOT / "cogs").glob("*.py")):
+        bot.load_extension(f"cogs.{path.stem}")
+    return bot
+
+
+def main():
+    token = os.getenv("TOKEN")
+    if not token:
+        sys.exit("TOKEN is missing from the .env file.")
+    db.init_db()
     try:
-        from utils.api import _session, close_api
-        if _session and not _session.closed:
-            await close_api()
-    except Exception:
-        pass
+        create_bot().run(token)
+    except discord.LoginFailure:
+        error("Invalid token. Check your .env file.")
 
-    try:
-        from utils.db import _pool, close_db
-        if _pool:
-            await close_db()
-    except Exception:
-        pass
 
-    await bot.close()
-
-try:
-    bot.run(os.getenv("TOKEN"))
-except discord.LoginFailure:
-    error("Invalid token. Check your main.env file.")
-except Exception as e:
-    error(f"Bot failed to start: {e}")
+if __name__ == "__main__":
+    main()

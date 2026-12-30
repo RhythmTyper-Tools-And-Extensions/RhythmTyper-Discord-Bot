@@ -1,47 +1,49 @@
-from discord.ext import commands
-from utils.api import fetch_api
-from utils.db import fetchrow, is_db_available
+from utils import api, db
+from utils.args import MENTION, USER_LINK
+from utils.errors import ApiError, UserError
 
-async def resolve_target(ctx, target: str = None):
-    using_discord = False
-    discord_id = None
 
-    if target and target.startswith("<@") and target.endswith(">"):
-        try:
-            resolved_user = await commands.MemberConverter().convert(ctx, target)
-            discord_id = resolved_user.id
-            using_discord = True
-        except commands.BadArgument:
-            raise ValueError("Invalid Discord mention.")
-    else:
-        resolved_user = ctx.author
-        if not target:
-            discord_id = ctx.author.id
-            using_discord = True
+async def find_player(name):
+    """(user_id, username) for a RhythmTyper username, in any casing"""
+    wanted = name.lower()
+    try:
+        # Free once cached, and searching costs from the small hourly budget
+        for player in await api.players():
+            if player["username"].lower() == wanted:
+                return player["userId"], player["username"]
+    except ApiError:
+        pass
+    found = await api.search_users(name) if len(name) >= 2 else []
+    if not found:
+        raise UserError(f"There's no RhythmTyper player called `{name[:32]}`.")
+    exact = next((u for u in found if u["username"].lower() == wanted), None)
+    best = exact or max(found, key=lambda u: u["totalPP"])
+    return best["userId"], best["username"]
 
-    username = None
 
-    if using_discord:
-        if not is_db_available():
-            raise ValueError(
-                "Database is temporarily unavailable. Please provide a RhythmTyper username instead."
-            )
+async def resolve_player(ctx, target=None):
+    """The user id for a username, @mention or profile link, or for whoever is asking"""
+    mention = MENTION.match(target) if target else None
+    if target and not mention:
+        link = USER_LINK.search(target)
+        return link.group(1) if link else (await find_player(target.lstrip("@")))[0]
 
-        row = await fetchrow("SELECT userid, username FROM linked_users WHERE discord_id = $1", discord_id)
-        if not row:
-            raise ValueError(f"{resolved_user.mention} does not have a linked RhythmTyper account.")
-        userid = row["userid"]
-        username = row["username"]
-    else:
-        data = await fetch_api(
-            f"https://api.rhythmtyper.net/v2/users/search?query={target}&limit=1"
-        )
-        if not data:
-            raise ValueError(f"No RhythmTyper user found with username `{target}`.")
-        userid = data[0]["userId"]
+    discord_id = int(mention.group(1)) if mention else ctx.author.id
+    link = db.get_link(discord_id)
+    if link:
+        return link["user_id"]
+    if discord_id == ctx.author.id:
+        raise UserError("You haven't linked your account yet. Use `/link`, or add a RhythmTyper username.")
+    raise UserError(f"<@{discord_id}> hasn't linked a RhythmTyper account.")
 
-    return {
-        "discord_user": resolved_user,
-        "userid": userid,
-        "username": username
-    }
+
+async def player_autocomplete(ctx):
+    """Username suggestions, best players first"""
+    typed = (ctx.value or "").lower()
+    try:
+        names = [p["username"] for p in await api.players()]
+    except ApiError:
+        return []
+    starts = [n for n in names if n.lower().startswith(typed)]
+    inside = [n for n in names if typed in n.lower()[1:]] if len(starts) < 25 else []
+    return list(dict.fromkeys(starts + inside))[:25]

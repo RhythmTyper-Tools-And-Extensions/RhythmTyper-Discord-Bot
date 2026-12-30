@@ -1,48 +1,205 @@
-import aiohttp, asyncio
-from utils.logger import info, warn, error, debug
+"""Client for the public RhythmTyper API.
+
+The server gives each IP two budgets: "read" (200 a minute) and "board" (1000 an HOUR,
+which also covers user search). Everything is cached, and identical requests that
+overlap share one call, so a busy server can't use the budget up.
+"""
+import asyncio, time
+from collections import OrderedDict
+
+import aiohttp
+
+import config
+from utils.errors import ApiError, BadRequest, NotFound
+from utils.logger import warn
+
+_TIMEOUT = aiohttp.ClientTimeout(total=10)
+_RETRIES = 3
+_MAX_CACHED = 200
+_STALE_FOR = 3600  # how old an answer may be when the API is down
 
 _session: aiohttp.ClientSession | None = None
-_lock = asyncio.Lock()
-_TIMEOUT = aiohttp.ClientTimeout(total=5)
+_cache: OrderedDict = OrderedDict()  # key -> (stored_at, value)
+_in_flight: dict = {}
+_blocked_until = {"read": 0.0, "board": 0.0}
 
-async def get_session():
+
+def _get_session():
     global _session
-    async with _lock:
-        if _session is None or _session.closed:
-            _session = aiohttp.ClientSession()
+    if _session is None or _session.closed:
+        _session = aiohttp.ClientSession(
+            timeout=_TIMEOUT, headers={"User-Agent": "RhythmTyper-Discord-Bot"}
+        )
     return _session
+
 
 async def close_api():
     global _session
-    async with _lock:
-        if _session and not _session.closed:
-            await _session.close()
-            debug("[API] ClientSession closed")
-        _session = None
+    if _session and not _session.closed:
+        await _session.close()
+    _session = None
 
-async def fetch_api(url: str, retries: int = 3, delay: float = 2.0):
-    session = await get_session()
-    for attempt in range(1, retries + 1):
+
+def _store(key, value):
+    _cache[key] = (time.monotonic(), value)
+    _cache.move_to_end(key)
+    while len(_cache) > _MAX_CACHED:
+        _cache.popitem(last=False)
+
+
+def _seconds(value, fallback=60.0):
+    try:
+        return max(1.0, float(value))
+    except (TypeError, ValueError):
+        return fallback
+
+
+async def _request(method, path, params, body, bucket):
+    wait = _blocked_until[bucket] - time.monotonic()
+    if wait > 0:
+        raise ApiError(f"RhythmTyper is rate limiting the bot, try again in {int(wait) + 1}s.")
+
+    for attempt in range(1, _RETRIES + 1):
         try:
-            async with session.get(url, timeout=_TIMEOUT) as resp:
+            async with _get_session().request(
+                method, config.API_URL + path, params=params, json=body
+            ) as resp:
                 if resp.status == 200:
-                    try:
-                        data = await resp.json()
-                        debug(f"[API] Fetched {url} successfully")
-                        return data
-                    except (aiohttp.ContentTypeError, ValueError) as e:
-                        warn(f"[API] Failed to parse JSON from {url}: {e}")
-                        return None
-                elif 400 <= resp.status < 500:
-                    warn(f"[API] Client error {resp.status} for {url}, not retrying")
-                    return None
-                else:
-                    warn(f"[API] Server error {resp.status} on attempt {attempt} for {url}, will retry")
-        except (aiohttp.ClientError, aiohttp.ServerDisconnectedError, asyncio.TimeoutError) as e:
-            error(f"[API] HTTP error on attempt {attempt} for {url}: {e}")
+                    return await resp.json()
+                if resp.status == 404:
+                    raise NotFound("RhythmTyper couldn't find that.")
+                if resp.status == 429:
+                    wait = _seconds(resp.headers.get("Retry-After") or resp.headers.get("RateLimit-Reset"))
+                    _blocked_until[bucket] = time.monotonic() + wait
+                    warn(f"[API] Rate limited on {path} for {wait:.0f}s")
+                    raise ApiError(f"RhythmTyper is rate limiting the bot, try again in {int(wait) + 1}s.")
+                warn(f"[API] {resp.status} for {path} (attempt {attempt})")
+                if resp.status < 500:
+                    raise BadRequest("RhythmTyper refused that request.")
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+            warn(f"[API] {type(e).__name__} for {path} (attempt {attempt}): {e}")
+        if attempt < _RETRIES:
+            await asyncio.sleep(0.5 * 3 ** (attempt - 1))
+    raise ApiError("RhythmTyper isn't responding right now, try again in a bit.")
 
-        if attempt < retries:
-            await asyncio.sleep(delay * (2 ** (attempt - 1)))
 
-    error(f"[API] Failed to fetch {url} after {retries} attempts")
-    return None
+async def _call(path, params=None, *, ttl, bucket="read", fresh=False, method="GET", body=None):
+    params = {k: str(v) for k, v in (params or {}).items() if v is not None}
+    key = (path, tuple(sorted(params.items())), repr(body))
+    cached = _cache.get(key)
+    if cached and not fresh and time.monotonic() - cached[0] < ttl:
+        _cache.move_to_end(key)
+        return cached[1]
+
+    task = _in_flight.get(key)
+    if task is None:
+        task = asyncio.ensure_future(_request(method, path, params, body, bucket))
+        _in_flight[key] = task
+        task.add_done_callback(lambda _: _in_flight.pop(key, None))
+    try:
+        # Shielded, so one cancelled command doesn't cancel it for the others waiting
+        value = await asyncio.shield(task)
+    except (NotFound, BadRequest):
+        raise
+    except ApiError:
+        if cached and not fresh and time.monotonic() - cached[0] < _STALE_FOR:
+            return cached[1]
+        raise
+    _store(key, value)
+    return value
+
+
+# --- Players ---------------------------------------------------------------
+
+async def profile(user_id, fresh=False):
+    try:
+        return await _call(f"/v2/profile/{user_id}", ttl=20, fresh=fresh)
+    except NotFound:
+        raise NotFound("That RhythmTyper player doesn't exist anymore.") from None
+
+
+async def players():
+    """The top 10,000 players by pp, best first: [{userId, username, totalPP}]"""
+    return (await _call("/v2/players", {"limit": 10000}, ttl=1800, bucket="board"))["players"]
+
+
+async def search_users(query, limit=10):
+    return await _call("/v2/users/search", {"query": query, "limit": limit}, ttl=300, bucket="board")
+
+
+async def first_places(user_id):
+    return (await _call(f"/v2/user/{user_id}/firstPlaceScores", ttl=120))["scores"]
+
+
+async def compare(user1, user2):
+    return await _call(f"/v2/compare/{user1}/{user2}", {"limit": 1000}, ttl=120, bucket="board")
+
+
+# --- Leaderboards ----------------------------------------------------------
+
+# These two boards refuse or clamp offsets over 450, so they're read in whole blocks of
+# 50, which also makes most page turns free. A page must not cross two blocks.
+_BLOCK = 50
+
+
+async def leaderboard(offset=0, limit=10, sort="totalPP", country=None):
+    start = offset % _BLOCK
+    rows = await _call(
+        "/v2/leaderboard",
+        {"limit": _BLOCK, "offset": offset - start, "sortBy": sort, "country": country},
+        ttl=300, bucket="board",
+    )
+    return rows[start:start + limit]
+
+
+async def top_plays_board(offset=0, limit=5):
+    """(plays, how many the board has)"""
+    start = offset % _BLOCK
+    data = await _call("/v2/leaderboard/plays", {"limit": _BLOCK, "offset": offset - start}, ttl=300, bucket="board")
+    return data["plays"][start:start + limit], data["total"]
+
+
+async def countries(offset=0, limit=10):
+    return await _call("/v2/leaderboard/countries", {"limit": limit, "offset": offset}, ttl=600, bucket="board")
+
+
+# --- Maps ------------------------------------------------------------------
+
+async def get_map(map_id):
+    maps = (await _call("/getMaps", {"mapsetId": map_id}, ttl=300))["maps"]
+    if not maps:
+        raise NotFound("That map doesn't exist anymore.")
+    return maps[0]
+
+
+async def search_maps(**filters):
+    """One page of maps, as {maps, hasMore, nextCursor}. Filters are /getMaps' own names."""
+    return await _call("/getMaps", filters, ttl=60)
+
+
+async def map_details(map_ids):
+    """{map_id: {status, difficulties, ...}} for up to 100 maps in one request"""
+    ids = sorted(set(map_ids))[:100]
+    if not ids:
+        return {}
+    return await _call("/v2/maps/check-statuses", ttl=600, method="POST", body={"mapsetIds": ids})
+
+
+async def map_board(map_id, difficulty, mods=None, sort="score", limit=50):
+    """mods: None for every mod, "" for no mods, or e.g. "DT,SD" """
+    return await _call(
+        f"/v2/map/{map_id}/leaderboard",
+        {"difficulty": difficulty, "mods": mods, "sort": sort, "limit": limit}, ttl=60,
+    )
+
+
+async def user_scores_on(difficulty_id, user_id):
+    try:
+        data = await _call(f"/v2/maps/{difficulty_id}/scores/users/{user_id}/all", ttl=20, bucket="board")
+    except NotFound:
+        return []
+    return data["scores"]
+
+
+async def pp_version():
+    return ((await _call("/v2/formulas/current", ttl=3600)).get("pp") or {}).get("version")

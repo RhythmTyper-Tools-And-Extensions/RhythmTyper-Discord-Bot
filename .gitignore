@@ -187,3 +187,9 @@ fabric.properties
 # idea folder, uncomment if you don't need it
 # .idea
 ca.pem
+
+# The bot's database
+/data/
+
+# Uploads for the panel, which can hold .env and the database
+*.zip

@@ -1,124 +1,95 @@
 # RhythmTyper Discord Bot
 
-Discord bot integration for **RhythmTyper**, a rhythm-based typing game. Built with **py-cord** and **PostgreSQL**.
+Discord bot integration for **RhythmTyper**, a rhythm-based typing game. Built with **py-cord** and **SQLite**.
 
 This repository is intended for **developers** who want to extend, contribute to, or build on top of the bot.
 
 ---
 
-## 🎮 Features
+## 🎮 Commands
 
-- **User Linking**: Connect Discord accounts to RhythmTyper profiles via verification codes
-- **Profile Display**: View detailed user stats, peak ranks, and play history
-- **Leaderboard Integration**: Browse global and country rankings with flexible filtering
-- **Recent Plays**: Display the latest scores with detailed stats and beatmap info
-- **Beatmap Search**: Find maps with interactive dropdown selection
-- **Auto Peak Tracking**: Automatically tracks and updates users' highest ranks
-- **Caching System**: Reduces API calls with smart TTL-based caching
-- **Error Handling**: Robust retry logic and graceful degradation
+Everything works as `/command` or `>command`. Leave the player out to see yourself, or give a username, an @mention or a profile link.
+
+| Command | Short | What it does |
+|---|---|---|
+| `link` `verify` `unlink` `status` | | Connect a RhythmTyper account with a code in your profile description |
+| `profile` | `>u` | Rank graph, peak rank, last 7 days, grades and best plays |
+| `recent` | `>rs` | Latest plays, with the pp an FC would have given |
+| `top` | `>t` | Best plays, filtered and sorted: `>top alan +NC -s acc` |
+| | `>rb` | Newest top plays |
+| `compare` | `>c` | All your scores on the last map in the channel |
+| `comparestats` | `>cs NuzzyBat` | Two players' stats and scores side by side |
+| `firsts` `snipes` | | #1 scores held, and first places taken and lost |
+| `whatif` | `>wi 200` | What a new play would do to pp and rank |
+| `pp` | `>pp 3000` | The play needed to reach a pp total |
+| `map` | `>m kizuna` | Search, stars with mods, and exact pp for 95% to 100% |
+| `maplb` | `>mlb +NC` | A map's leaderboard |
+| `recommend` | `>rec` | Ranked maps at your level you haven't played |
+| `daily` | | Today's map |
+| `leaderboard` | `>lb US 50` | Global or country rankings |
+| `serverlb` | `>slb` | Linked players in this server |
+| `topplays` `countries` | `>tp` | Highest pp plays, and countries by pp |
+| `track` `untrack` `tracked` | | Post a player's new top plays in a channel (Manage Server) |
+| `setdaily` `setdailyping` `stopdaily` | | Daily map channel and role (Administrator) |
+
+Filters for `>` commands: `+NC` mods (`+NM` for none), `-s` sort, `-i` or a small number for the position, `-d "difficulty"`.
 
 ---
 
-## 🛠️ Tech Stack
+## ⚙️ Setup
 
-- **Python 3.11+**
-- **py-cord** - Discord API wrapper
-- **aiohttp** - Async HTTP client for API requests
-- **asyncpg** - Async PostgreSQL driver
-- **PostgreSQL** - Primary database
-- **Python-Dotenv** - Environment variable management
+You need Python 3.11+ and a [Discord bot token](https://discord.com/developers/applications) with the **Message Content** intent turned on. There's no database to set up.
 
----
-
-## 📊 Database Schema
-
-The bot uses PostgreSQL with the following tables:
-
-```sql
--- Stores linked Discord accounts
-CREATE TABLE IF NOT EXISTS linked_users (
-    discord_id BIGINT PRIMARY KEY,
-    userid TEXT NOT NULL UNIQUE,
-    username TEXT NOT NULL,
-    linked_at TIMESTAMP DEFAULT now()
-);
-
--- Temporary codes for account linking
-CREATE TABLE IF NOT EXISTS link_codes (
-    discord_id BIGINT PRIMARY KEY,
-    userid TEXT NOT NULL,
-    code TEXT NOT NULL,
-    expires_at BIGINT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_link_codes_expiry ON link_codes (expires_at);
-
--- Tracks users' peak rankings
-CREATE TABLE IF NOT EXISTS user_peak (
-    userid TEXT PRIMARY KEY,
-    peak_rank INTEGER NOT NULL,
-    achieved_at TIMESTAMPTZ NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_user_peak_achieved_at ON user_peak (achieved_at);
+```bash
+git clone https://github.com/RhythmTyper-Tools-And-Extensions/RhythmTyper-Discord-Bot.git
+cd RhythmTyper-Discord-Bot
+python -m venv .venv
+.venv\Scripts\activate        # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
+Make a `.env` file with your token, then run `python main.py`:
+
+```env
+TOKEN=your_discord_bot_token
+```
+
+Optional settings:
+
+| Variable | Default | |
+|---|---|---|
+| `DB_PATH` | `data/bot.db` | Where the data is kept. **On a host, point this at a disk that survives restarts.** |
+| `DAILY_HOUR_UTC` | `12` | When the daily map is posted |
+| `PREFIX` | `>` | |
+| `ENV_FILE` | `.env` | Another settings file, e.g. `main.env`. Set it in the shell, not in `.env`. |
+
+### Moving from the old Postgres/Supabase version
+
+With the old `PG_*` values still in your env file:
+
+```bash
+pip install asyncpg
+python tools/import_postgres.py .env
+```
+
+It only reads from Postgres, and it's safe to run twice.
+
 ---
 
-## ⚙️ Environment Setup
+## 🧭 How it works
 
-### Prerequisites
+- `cogs/` holds the commands. The slash and `>` versions of a command both call one shared method.
+- `utils/api.py` is the only place that talks to RhythmTyper. The game is [open source](https://github.com/andrewli336/RhythmTyper), and its routes are in `functions/src/routes`. Some of them share a budget of **1000 requests an hour**, so everything is cached.
+- `utils/pp.py` works out pp from existing scores. It copies version `10.0.0` of the game's formula. If the game changes its formula, FC and per-accuracy pp hide themselves until this file is updated.
+- `utils/canvas.py` draws the image cards, with the game's own font and colours. The fonts are in `assets/fonts`, so cards look the same on every machine.
+- `utils/db.py` is the SQLite storage. Back up `data/bot.db` and you've backed up everything.
 
-- Python 3.11 or higher
-- PostgreSQL 12+
-- A Discord Bot Token ([How to get one](https://discord.com/developers/applications))
-- Basic knowledge of Git and terminal commands
+### Tests
 
-### Installation
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/RhythmTyper-Tools-And-Extensions/RhythmTyper-Discord-Bot.git
-   cd RhythmTyper-Discord-Bot
-   ```
-
-2. **Create a virtual environment** (recommended)
-   ```bash
-   python -m venv venv
-   
-   # On Windows
-   venv\Scripts\activate
-   
-   # On macOS/Linux
-   source venv/bin/activate
-   ```
-
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Set up PostgreSQL**
-   - Create a new database for the bot
-   - Run the SQL schema provided above
-   - Note your database credentials
-
-5. **Configure environment variables**
-   
-   Create a `.env` file in the root directory:
-   ```env
-   TOKEN=your_discord_bot_token
-   PG_HOST=localhost
-   PG_PORT=5432
-   PG_DB=rhythmtyper_bot
-   PG_USER=your_postgres_user
-   PG_PASS=your_postgres_password
-   ```
-
-6. **Run the bot**
-   ```bash
-   python main.py
-   ```
-
-   If everything is set up correctly, you should see the bot come online in your Discord server!
+```bash
+python -m unittest                 # offline
+python -m tests.live_smoke show    # every command against the real API, without logging in to Discord
+```
 
 ---
 
@@ -133,12 +104,12 @@ Never made a Discord bot before? No problem! Here's what you need to know:
 - **Discord Bots 101**: Bots respond to commands and events in Discord servers
 - **py-cord**: The library we use to interact with Discord's API ([Documentation](https://docs.pycord.dev/))
 - **Async/Await**: Python's way of handling concurrent operations (used heavily in Discord bots)
-- **PostgreSQL**: Our database for storing user data and stats
+- **SQLite**: A database in a single file, built into Python
 
 **Helpful Resources**:
 - [py-cord Getting Started](https://docs.pycord.dev/en/stable/index.html)
 - [Discord Developer Portal](https://discord.com/developers/docs/intro)
-- [asyncpg Documentation](https://magicstack.github.io/asyncpg/current/)
+- [RhythmTyper's source](https://github.com/andrewli336/RhythmTyper)
 
 **Need Help?** Join the [RhythmTyper Bot Development Server](https://discord.gg/Kc6nJWJG8v) to ask questions and get guidance from other contributors!
 
@@ -219,19 +190,10 @@ Not sure where to start? Check out:
 - [Help Wanted](https://github.com/RhythmTyper-Tools-And-Extensions/RhythmTyper-Discord-Bot/labels/help%20wanted)
 
 **Ideas for contributions**:
-- Add new slash commands (e.g., `/compare`, `/top` for user top plays)
-- Improve error handling and user feedback
-- Add command cooldowns to prevent spam
-- Write unit tests for utilities
-- Update documentation
-- Optimize database queries with better indexing
-- Add embed customization options
-- Create admin commands for moderation
-- Implement pagination for long leaderboards
-- Add statistics visualizations (graphs, charts)
-- Build a help command with detailed usage examples
-- Add support for beatmap difficulty filtering
-- Implement user notifications for rank milestones
+- A pp calculator for any accuracy, misses and mods
+- Score cards drawn as images
+- Tracking a mapper's new maps, or a map's new #1
+- A "guess the background" or "higher or lower" game
 
 ---
 
@@ -246,21 +208,9 @@ Not sure where to start? Check out:
 
 Example:
 ```python
-async def get_user_stats(user_id: str) -> dict:
-    """
-    Fetch user statistics from the database.
-    
-    Args:
-        user_id: The RhythmTyper user ID
-        
-    Returns:
-        Dictionary containing user stats
-    """
-    async with bot.db_pool.acquire() as conn:
-        return await conn.fetchrow(
-            "SELECT * FROM linked_users WHERE userid = $1",
-            user_id
-        )
+def get_link(discord_id):
+    """The RhythmTyper account linked to a Discord user, or None"""
+    return fetchrow("SELECT user_id, username FROM links WHERE discord_id = ?", discord_id)
 ```
 
 ---
@@ -273,96 +223,6 @@ Found a bug? Please [open an issue](https://github.com/RhythmTyper-Tools-And-Ext
 - Expected vs actual behavior
 - Screenshots/error logs (if applicable)
 - Your environment (Python version, OS, etc.)
-
----
-
-## 📖 Bot Commands
-
-### User Commands
-- `/link <username>` - Link your Discord account to RhythmTyper (DM only)
-- `/verify` - Verify your account with the code in your profile (DM only)
-- `/unlink` - Unlink your RhythmTyper account (DM only)
-- `/status` - Check your linking status (DM only)
-- `/user [target]` - Display detailed user profile and stats
-  - Use without target to show your own profile
-  - Mention a Discord user: `/user @someone`
-  - Use RhythmTyper username: `/user playerName`
-- `/recent [target]` - Show the most recent score
-  - Same targeting options as `/user`
-
-### Leaderboard Commands
-- `/leaderboard` - Show top 10 global players (PP)
-- `/leaderboard pp` - Show PP leaderboard
-- `/leaderboard score` - Show ranked score leaderboard
-- `/leaderboard <rank>` - Show specific rank (e.g., `/leaderboard 50`)
-- `/leaderboard <start>-<end>` - Show rank range (max 11 entries, e.g., `/leaderboard 10-20`)
-- `/leaderboard <country>` - Filter by country code (e.g., `/leaderboard US`)
-- Combine options: `/leaderboard pp US 5-15`
-
-### Beatmap Commands
-- `/map <keywords>` - Search for beatmaps
-  - `/map <keywords> <status>` - Filter by status (ranked, qualified, nominated, unranked, all)
-  - Returns interactive dropdown with up to 50 results
-
-### Utility Commands
-- `/ping` - Check bot latency
-- `/uptime` - Show how long the bot has been running
-
-**Note**: Link/verify/unlink/status commands only work in DMs for security and to prevent spam in channels.
-
----
-
-## 🔧 Architecture Notes
-
-### Command System
-- Uses **py-cord's bridge commands** - supports both slash commands (`/`) and prefix commands (`>`)
-- Commands automatically register as slash commands in Discord
-- Cogs are dynamically loaded from the `cogs/` directory on startup
-
-### Background Tasks
-- **`cleanup_link_codes()`**: Runs every 5 minutes (300s) to remove expired verification codes
-- Gracefully cancels on bot shutdown to prevent data inconsistencies
-- Add new background tasks in `main.py` using `@tasks.loop()`
-
-### API Integration
-- All API calls use `aiohttp.ClientSession` for async requests
-- **Retry Logic**: Automatically retries failed requests up to 3 times with exponential backoff
-- **Timeout**: 5-second timeout per request to prevent hanging
-- Session is initialized on bot startup and properly closed on shutdown
-- Caching layer reduces redundant API calls (60s TTL for leaderboards)
-
-### Database Architecture
-- Uses **asyncpg connection pool** for efficient concurrent database access
-- Pool configuration: 1-10 connections (auto-scales based on load)
-- **Query Helpers**: `fetchrow()`, `fetch()`, `execute()` wrap common patterns
-- Always use `async with bot.db_pool.acquire()` for manual queries
-- Pool is created on startup and closed on shutdown
-
-### User Resolution System
-- **`resolve_target()`** utility handles flexible user targeting:
-  - No argument → uses command author
-  - Discord mention → looks up linked account
-  - Username string → searches RhythmTyper API
-- Returns normalized user data: `{discord_user, userid, username}`
-- Prevents code duplication across commands
-
-### Error Handling
-- Commands handle errors gracefully with user-friendly messages
-- API failures trigger automatic retries before surfacing errors
-- Database errors are logged and reported to users appropriately
-- Ephemeral responses used for error messages to reduce clutter
-
-### Caching Strategy
-- **Leaderboard Cache**: 60s TTL to balance freshness and API load
-- Cache key format: `{metric}:{country}:{offset}:{limit}`
-- Cache automatically invalidates after TTL expires
-- Reduces API calls by ~80% for popular leaderboard queries
-
-### Logging
-- **Console**: DEBUG level (all events)
-- **File (`bot.log`)**: INFO level (important events only)
-- Timestamped entries with clear log levels
-- Separate loggers for different subsystems (API, DB, main)
 
 ---
 

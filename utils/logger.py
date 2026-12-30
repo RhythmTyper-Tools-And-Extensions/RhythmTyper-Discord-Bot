@@ -26,3 +26,6 @@ def error(msg):
 
 def debug(msg):
     logger.debug(msg)
+
+def exception(msg, err):
+    logger.error(msg, exc_info=(type(err), err, err.__traceback__))
