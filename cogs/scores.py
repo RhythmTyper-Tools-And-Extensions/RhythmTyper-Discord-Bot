@@ -56,44 +56,9 @@ async def score_details(play):
     return map_data, difficulty, fc
 
 
-async def score_embed(profile, play, notes=()):
+async def play_card(profile, play, notes=()):
     """One play in full. `play` uses the profile's short keys (bt, bid, gr, cb...)"""
-    map_data, difficulty, fc = await score_details(play)
-
-    judgments, mods = play["judgments"], play["mods"]
-    settings = play.get("modSettings")
-    total = ppmath.note_total(judgments)
-
-    star = f" [{modlib.stars(difficulty, mods):.2f}★]" if difficulty else ""
-    embed = discord.Embed(
-        title=f"{fmt.escape(play['ba'], 40)} - {fmt.escape(play['bt'], 80)} ［{fmt.escape(play['diff'], 40)}］{star}",
-        url=fmt.map_url(play["bid"]),
-        colour=config.status_colors.get(map_data and map_data["status"], config.ACCENT),
-    )
-    fmt.player_author(embed, profile)
-
-    worth = f"**{fmt.pp(play['pp'])}**" if play.get("pp") else "**No pp**"
-    if fc:
-        worth += f" ({fmt.pp(fc[0])} for {fc[1]:.2f}% FC)"
-    lines = [
-        f"{fmt.grade(play['gr'])} **{modlib.label(mods)}** • {play['sc']:,} • **{play['acc']:.2f}%** • {fmt.ago(play['at'])}",
-        f"{worth} • **x{play['cb']:,}**/{total:,} • ［{fmt.hits(judgments)}］",
-    ]
-    if map_data and difficulty:
-        rate = modlib.rate(mods, settings)
-        lines.append(
-            f"`{fmt.length((difficulty['length'] or fmt.map_length(map_data)) / rate)}` • "
-            f"`{fmt.number((map_data['bpm'] or 0) * rate)} BPM` • `OD {fmt.number(modlib.od(difficulty, mods))}` • "
-            f"`{total:,} notes`"
-        )
-    embed.description = "\n".join(lines)
-    if map_data:
-        if map_data["backgroundImageUrl"]:
-            embed.set_thumbnail(url=map_data["backgroundImageUrl"])
-        embed.set_footer(text=" • ".join([*notes, f"{map_data['status'].title()} map by {map_data['mapper']}"]))
-    elif notes:
-        embed.set_footer(text=" • ".join(notes))
-    return embed
+    return await score_card(profile, play, *await score_details(play), notes)
 
 
 def play_notes(profile, plays, index):
@@ -139,7 +104,7 @@ class Scores(commands.Cog):
         async def page(i):
             db.set_channel_map(ctx.channel.id, plays[i]["bid"], plays[i]["diff"])
             notes = play_notes(profile, plays, i) if args.mods is None else ()
-            return await score_card(profile, plays[i], *await score_details(plays[i]), notes)
+            return await play_card(profile, plays[i], notes)
         await send_pages(ctx, page, len(plays), (args.index or 1) - 1)
 
     # --- top ---------------------------------------------------------------
@@ -176,7 +141,7 @@ class Scores(commands.Cog):
             async def one(i):
                 place, play = ranked[i]
                 db.set_channel_map(ctx.channel.id, play["bid"], play["diff"])
-                return await score_embed(profile, play, [f"Personal best #{place}"])
+                return await play_card(profile, play, [f"Personal best #{place}"])
             return await send_pages(ctx, one, len(ranked), args.index - 1)
 
         title = "Best plays" + (f" {modlib.label(args.mods)}" if args.mods is not None else "")
@@ -193,24 +158,24 @@ class Scores(commands.Cog):
             return embed
         await send_list(ctx, ranked, page)
 
-    # --- compare -----------------------------------------------------------
+    # --- scores -----------------------------------------------------------
 
-    @commands.slash_command(name="compare", description="A player's scores on the last map in this channel")
+    @commands.slash_command(name="scores", description="A player's scores on the last map in this channel")
     @user_option()
     @discord.option("difficulty", str, description="Difficulty name", required=False)
     @discord.option("map", str, description="A map link, if not the last map", required=False)
-    async def compare_slash(self, ctx, user=None, difficulty=None, map=None):
+    async def scores_slash(self, ctx, user=None, difficulty=None, map=None):
         args = parse(map or "")
         if map and not args.map_id:
             raise UserError("That doesn't look like a RhythmTyper map link.")
         args.words, args.difficulty = [user] if user else [], difficulty
-        await self._compare(ctx, args)
+        await self._scores(ctx, args)
 
-    @commands.command(name="compare", aliases=["c", "scores"])
-    async def compare_prefix(self, ctx, *, text=""):
-        await self._compare(ctx, parse(text))
+    @commands.command(name="scores", aliases=["c", "score"])
+    async def scores_prefix(self, ctx, *, text=""):
+        await self._scores(ctx, parse(text))
 
-    async def _compare(self, ctx, args):
+    async def _scores(self, ctx, args):
         await begin(ctx)
         last = db.get_channel_map(ctx.channel.id)
         if not args.map_id and not last:
@@ -324,22 +289,22 @@ class Scores(commands.Cog):
             return embed
         await send_list(ctx, events, page, per_page=8)
 
-    # --- comparestats ------------------------------------------------------
+    # --- compare ------------------------------------------------------
 
-    @commands.slash_command(name="comparestats", description="Compare two players' stats and scores")
-    @user_option("player", "The player to compare against", required=True)
-    @user_option("other", "Someone else than you")
-    async def comparestats_slash(self, ctx, player, other=None):
-        await self._comparestats(ctx, other, player)
+    @commands.slash_command(name="compare", description="Compare two players' stats and scores")
+    @user_option("player", "Who to compare", required=True)
+    @user_option("other", "Compare them to this player, instead of to you")
+    async def compare_slash(self, ctx, player, other=None):
+        await self._compare(ctx, player if other else None, other or player)
 
-    @commands.command(name="comparestats", aliases=["cs"])
-    async def comparestats_prefix(self, ctx, first=None, second=None):
-        # ">cs a" is me against a, ">cs a b" is a against b
-        await self._comparestats(ctx, first if second else None, second or first)
+    @commands.command(name="compare", aliases=["pc", "cs", "comparestats"])
+    async def compare_prefix(self, ctx, first=None, second=None):
+        # ">compare a" is me against a, ">compare a b" is a against b
+        await self._compare(ctx, first if second else None, second or first)
 
-    async def _comparestats(self, ctx, first, second):
+    async def _compare(self, ctx, first, second):
         if not second:
-            raise UserError("Say who to compare with, like `>cs NuzzyBat`.")
+            raise UserError("Say who to compare with, like `>compare NuzzyBat`, or name two players: `>compare relikOS NuzzyBat`.")
         await begin(ctx)
         id1, id2 = await resolve_player(ctx, first), await resolve_player(ctx, second)
         if id1 == id2:

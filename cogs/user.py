@@ -91,7 +91,7 @@ class User(commands.Cog):
         db.execute("DELETE FROM guild_members WHERE discord_id = ?", ctx.author.id)
         await ctx.respond("Unlinked your account.", ephemeral=True)
 
-    @bridge.bridge_command(name="status", description="See which account you're linked to")
+    @bridge.bridge_command(name="account", aliases=["status"], description="See which account you're linked to")
     async def status(self, ctx):
         link = db.get_link(ctx.author.id)
         text = f"You're linked to **{fmt.escape(link['username'])}**." if link else "You're not linked. Use `/link`."
@@ -167,7 +167,7 @@ class User(commands.Cog):
             embed.description = (
                 f"It would be their **#{place}** best play.\n"
                 f"**{fmt.pp(profile['totalPP'])}** → **{fmt.pp(total)}** (+{gain:.2f})\n"
-                f"**#{profile['globalRank']:,}** → **{await self._rank_at(total, profile)}**"
+                f"{self._rank_change(profile, await self._rank_at(total, profile))}"
             )
             embed.set_footer(text="Assumes it's on a map they don't have a top play on")
         await ctx.respond(embed=embed)
@@ -199,9 +199,14 @@ class User(commands.Cog):
             embed.description = (
                 f"They're missing **{fmt.pp(goal - profile['totalPP'])}**.\n"
                 f"One new **{fmt.pp(need)}** play would do it, as their **#{place}** best.\n"
-                f"That would make them **{await self._rank_at(goal, profile)}**."
+                f"{self._rank_change(profile, await self._rank_at(goal, profile))}"
             )
         await ctx.respond(embed=embed)
+
+    @staticmethod
+    def _rank_change(profile, rank):
+        now = f"#{profile['globalRank']:,}"
+        return f"They'd still be **{now}**." if rank == now else f"**{now}** → **{rank}**"
 
     @staticmethod
     async def _rank_at(total, profile):

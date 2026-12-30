@@ -8,29 +8,29 @@ This repository is intended for **developers** who want to extend, contribute to
 
 ## 🎮 Commands
 
-Everything works as `/command` or `>command`. Leave the player out to see yourself, or give a username, an @mention or a profile link.
+Everything works as `/command` or `>command`, and `>help map` explains one command with examples. Leave the player out to see yourself, or give a username, an @mention or a profile link.
 
 | Command | Short | What it does |
 |---|---|---|
-| `link` `verify` `unlink` `status` | | Connect a RhythmTyper account with a code in your profile description |
+| `link` `verify` `unlink` `account` | | Connect a RhythmTyper account with a code in your profile description |
 | `profile` | `>u` | Rank graph, peak rank, last 7 days, grades and best plays |
 | `recent` | `>rs` | Latest plays, with the pp an FC would have given |
 | `top` | `>t` | Best plays, filtered and sorted: `>top alan +NC -s acc` |
 | | `>rb` | Newest top plays |
-| `compare` | `>c` | All your scores on the last map in the channel |
-| `comparestats` | `>cs NuzzyBat` | Two players' stats and scores side by side |
+| `scores` | `>c` | All your scores on the last map in the channel |
+| `compare` | `>compare relikOS NuzzyBat` | Any two players' stats and scores side by side. With one name, it's them and you |
 | `firsts` `snipes` | | #1 scores held, and first places taken and lost |
 | `whatif` | `>wi 200` | What a new play would do to pp and rank |
 | `pp` | `>pp 3000` | The play needed to reach a pp total |
-| `map` | `>m kizuna` | Search, stars with mods, and exact pp for 95% to 100% |
-| `maplb` | `>mlb +NC` | A map's leaderboard |
+| `map` | `>m kizuna`, `>m stars>6 bpm>180 length<1:30` | Search that forgives typos, with stars, mods and exact pp for 95% to 100%. Filters: `stars`, `bpm`, `length`, `od`, `keys`, `status`, `sort` |
+| `mapleaderboard` | `>mlb +NC` | A map's leaderboard |
 | `recommend` | `>rec` | Ranked maps at your level you haven't played |
 | `daily` | | Today's map |
 | `leaderboard` | `>lb US 50` | Global or country rankings |
-| `serverlb` | `>slb` | Linked players in this server |
-| `topplays` `countries` | `>tp` | Highest pp plays, and countries by pp |
-| `track` `untrack` `tracked` | | Post a player's new top plays in a channel (Manage Server) |
-| `setdaily` `setdailyping` `stopdaily` | | Daily map channel and role (Administrator) |
+| `serverleaderboard` | `>slb` | Linked players in this server |
+| `records` `countryleaderboard` | `>tp` `>clb` | Highest pp plays, and countries by pp |
+| `track` `untrack` `tracklist` | | Post a player's new top plays in a channel (Manage Server) |
+| `dailychannel` `dailyrole` `dailyoff` | | Daily map channel and role (Administrator) |
 
 Filters for `>` commands: `+NC` mods (`+NM` for none), `-s` sort, `-i` or a small number for the position, `-d "difficulty"`.
 

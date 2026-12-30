@@ -1,8 +1,8 @@
 import unittest
 from io import BytesIO
 
-from utils import canvas, compare_card, profile_card, score_card
-from utils.views import Card, Pages
+from utils import canvas, compare_card, map_card, profile_card, score_card
+from utils.views import Card, Pages, post_card
 
 
 def player(**changes):
@@ -39,6 +39,17 @@ class Cards(unittest.TestCase):
         busy = {**new, "topPlays": [play] * 3, "globalRank": 21199, "username": "W" * 40}
         history = [{"date": f"2026-01-0{i}", "rank": 21199} for i in range(1, 9)]  # never moved
         profile_card.draw_card(busy, history, "#1 on 1 Jan 2026", "same rank", None, None, [None] * 3)
+
+    def test_map_draws_with_none_one_and_many_difficulties(self):
+        def difficulty(i):
+            return {"name": f"{'W' * 40} {i}", "starRating": i, "length": None, "overallDifficulty": 8.45, "keyCount": 41, "tapCount": 24700,
+                    "holdCount": 1000, "typingCount": 1000, "catchCount": 1000}
+        base = {"songName": "進捗" * 60, "artistName": "W" * 90, "mapper": "W" * 16, "status": "ranked", "playCount": 10 ** 7,
+                "favoriteCount": 10 ** 5, "bpm": None, "duration": None, "explicit": True}
+        for count in (0, 1, 7, 8, 100):
+            difficulties = [difficulty(i) for i in range(count)]
+            for chosen in (difficulties[:1] + difficulties[-1:]) or [None]:
+                map_card.draw_card({**base, "difficulties": difficulties}, chosen, [("NM", None), ("NC", [12345.6] * 5)], None)
 
     def test_finished_pictures_stay_within_their_limit(self):
         biggest = max(score_card.COVER, compare_card.TILE, profile_card.PLAY, key=lambda s: s[0] * s[1])
@@ -86,6 +97,29 @@ class PagedCards(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((sent["attachments"], sent["content"]), ([], "page 2"))
         self.assertEqual([i.url for i in view.children if i.url], ["https://x.y/2"])
         self.assertTrue(view.next.disabled)
+
+    async def test_posts_fall_back_to_text_without_permission(self):
+        sent = {}
+
+        class Channel:
+            class guild:
+                me = None
+            allowed = True
+
+            def permissions_for(self, who):
+                return type("P", (), {"attach_files": self.allowed})
+
+            async def send(self, **kwargs):
+                sent.clear()
+                sent.update(kwargs)
+        channel, card = Channel(), Card(BytesIO(b"x"), "a.png", "the facts", [("Play", "https://x.y")])
+        for _ in range(2):  # the same card goes to several channels
+            await post_card(channel, card, "hi")
+            self.assertEqual((sent["content"], sent["file"].fp.read()), ("hi", b"x"))
+        channel.allowed = False
+        await post_card(channel, card, "hi")
+        self.assertNotIn("file", sent)
+        self.assertIn("the facts", sent["content"])
 
 
 if __name__ == "__main__":

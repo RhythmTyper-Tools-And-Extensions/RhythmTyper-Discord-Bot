@@ -5,11 +5,12 @@ import discord
 from discord.ext import bridge, commands, tasks
 
 import config
-from cogs.maps import hardest, map_embed, send_map
+from cogs.maps import draw_map, hardest, send_map
 from utils import api, db, fmt
 from utils.checks import begin, require_permission
 from utils.errors import ApiError, UserError
 from utils.logger import exception, warn
+from utils.views import post_card
 
 
 async def daily_map(day):
@@ -51,13 +52,13 @@ class Admin(commands.Cog):
     def cog_unload(self):
         self.post_daily.cancel()
 
-    @bridge.bridge_command(name="setdaily", description="Set the channel daily maps get sent in")
+    @bridge.bridge_command(name="dailychannel", aliases=["setdaily"], description="Set the channel daily maps get sent in")
     @discord.default_permissions(administrator=True)
     async def setdaily(self, ctx, channel: discord.TextChannel):
         require_permission(ctx, "administrator")
         mine = channel.permissions_for(ctx.guild.me)
-        if not (mine.view_channel and mine.send_messages and mine.embed_links):
-            raise UserError(f"I can't send embeds in {channel.mention}. Fix my permissions there first.")
+        if not (mine.view_channel and mine.send_messages and mine.attach_files):
+            raise UserError(f"I can't send pictures in {channel.mention}. Fix my permissions there first.")
         # Starts with the next daily, not with today's
         db.execute(
             """INSERT INTO daily_config (guild_id, channel_id, last_posted) VALUES (?, ?, ?)
@@ -65,7 +66,7 @@ class Admin(commands.Cog):
             ctx.guild.id, channel.id, current_day())
         await ctx.respond(f"Daily maps will go to {channel.mention} at {config.DAILY_HOUR_UTC}:00 UTC.")
 
-    @bridge.bridge_command(name="setdailyping", description="Set the role daily maps ping")
+    @bridge.bridge_command(name="dailyrole", aliases=["setdailyping"], description="Set the role daily maps ping")
     @discord.default_permissions(administrator=True)
     async def setdailyping(self, ctx, role: discord.Role):
         require_permission(ctx, "administrator")
@@ -75,7 +76,7 @@ class Admin(commands.Cog):
             ctx.guild.id, role.id, current_day())
         await ctx.respond(f"Daily maps will ping {role.mention}.")
 
-    @bridge.bridge_command(name="stopdaily", description="Stop sending daily maps")
+    @bridge.bridge_command(name="dailyoff", aliases=["stopdaily"], description="Stop sending daily maps")
     @discord.default_permissions(administrator=True)
     async def stopdaily(self, ctx):
         require_permission(ctx, "administrator")
@@ -98,9 +99,8 @@ class Admin(commands.Cog):
                 return
             map_data = await daily_map(day)
             difficulty = hardest(map_data)
-            embed = await map_embed(map_data, difficulty)
-            embed.set_author(name=f"Daily map, {day}")
-            embed.set_footer(text="Play it, then use /compare here to show your score")
+            card = await draw_map(map_data, difficulty)
+            card.links = [("Play", fmt.map_url(map_data["mapsetId"]))]
         except ApiError as e:
             warn(f"Daily map is waiting for the API: {e}")
             return
@@ -116,9 +116,9 @@ class Admin(commands.Cog):
                 warn(f"Daily channel {row['channel_id']} is gone")
                 continue
             try:
-                await channel.send(
-                    content=f"<@&{row['role_id']}>" if row["role_id"] else None, embed=embed,
-                    allowed_mentions=discord.AllowedMentions(roles=True))
+                ping = f"<@&{row['role_id']}> " if row["role_id"] else ""
+                await post_card(channel, card, f"{ping}**Today's map is here!** Play it, then use `/scores` to show how you did.",
+                                allowed_mentions=discord.AllowedMentions(roles=True))
                 db.set_channel_map(channel.id, map_data["mapsetId"], difficulty and difficulty["name"])
             except discord.HTTPException as e:
                 warn(f"Couldn't send the daily map to channel {channel.id}: {e}")

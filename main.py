@@ -42,6 +42,8 @@ class RhythmBot(bridge.Bot):
             message = f"I couldn't read that. See `{config.PREFIX}help`."
         elif isinstance(cause, (commands.CheckFailure, discord.CheckFailure)):
             message = "You can't use that here."
+        elif isinstance(cause, discord.Forbidden):
+            message = "I'm missing a permission here. I need **Send Messages**, **Embed Links** and **Attach Files**."
         else:
             exception(f"{ctx.command} failed", cause)
             message = "Something broke on my side, sorry. Try again in a bit."

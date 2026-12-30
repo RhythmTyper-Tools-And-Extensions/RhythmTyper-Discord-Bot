@@ -4,14 +4,14 @@ import discord
 from discord.ext import commands
 
 import config
-from utils import api, db, fmt, mods as modlib, pp as ppmath
+from utils import api, db, fmt, mapsearch, mods as modlib, pp as ppmath
 from utils.args import MAP_LINK, Args, parse
 from utils.checks import begin
 from utils.errors import ApiError, UserError
+from utils.map_card import ACCURACIES, map_card
 from utils.resolve import player_autocomplete, resolve_player
 from utils.views import OwnedView, send_list
 
-STATUSES = ["all", "ranked", "qualified", "loved", "unranked", "custom", "nominated"]
 BOARD_SORTS = ["score", "pp", "accuracy", "misses"]
 HAS_BOARD = ("ranked", "qualified", "loved")
 
@@ -21,7 +21,7 @@ def hardest(map_data):
 
 
 async def pp_table(map_data, difficulty, mods):
-    """'95% 212pp • 98% ...' worked out from the best score with those mods, or None"""
+    """The pp at each accuracy on the card, worked out from the best score with those mods, or None"""
     if map_data["status"] != "ranked":
         return None
     try:
@@ -31,63 +31,37 @@ async def pp_table(map_data, difficulty, mods):
     except ApiError:
         return None
     strain = board and ppmath.strain_of(board[0]["pp"], board[0]["acc"], board[0]["judgments"])
-    if not strain:
-        return None
-    return " • ".join(f"{acc}% **{ppmath.pp_for(strain, acc):,.0f}pp**" for acc in (95, 97, 98, 99, 100))
+    return [ppmath.pp_for(strain, accuracy) for accuracy in ACCURACIES] if strain else None
 
 
-async def map_embed(map_data, difficulty):
-    embed = discord.Embed(
-        title=f"{fmt.escape(map_data['artistName'], 60)} - {fmt.escape(map_data['songName'], 120)}",
-        url=fmt.map_url(map_data["mapsetId"]),
-        colour=config.status_colors.get(map_data["status"], config.ACCENT),
-    )
-    status = map_data["status"].title()
-    since = map_data.get(f"{map_data['status']}Date") or map_data["uploadedAt"]
-    embed.description = (
-        f"**{status}** {fmt.ago(since)} • mapped by [{fmt.escape(map_data['mapper'])}]({fmt.user_url(map_data['mapperId'])})\n"
-        f"`{fmt.length(fmt.map_length(map_data))}` • `{fmt.number(map_data['bpm'])} BPM` • "
-        f"▶ {map_data['playCount']:,} • ♥ {map_data['favoriteCount']:,}"
-    )
-    if difficulty:
-        kinds = [f"{difficulty.get(key) or 0:,} {name}" for key, name in (
-            ("tapCount", "taps"), ("holdCount", "holds"), ("typingCount", "typing"), ("catchCount", "catches"))
-            if difficulty.get(key)]
-        lines = [
-            f"**{modlib.stars(difficulty):.2f}★** • NC {modlib.stars(difficulty, ['NC']):.2f}★ • "
-            f"HT {modlib.stars(difficulty, ['HT']):.2f}★",
-            f"`OD {fmt.number(difficulty['overallDifficulty'])}` • `{difficulty['keyCount']}K` • {' • '.join(kinds)}",
-        ]
-        plain, fast = await asyncio.gather(pp_table(map_data, difficulty, []), pp_table(map_data, difficulty, ["NC"]))
-        if plain:
-            lines.append(f"**NM** {plain}")
-        if fast:
-            lines.append(f"**NC** {fast}")
-        embed.add_field(name=fmt.escape(difficulty["name"], 100), value="\n".join(lines), inline=False)
-    others = sorted(map_data["difficulties"], key=lambda d: d["starRating"] or 0)
-    if len(others) > 1:
-        shown = " • ".join(f"{fmt.escape(d['name'], 25)} {d['starRating'] or 0:.2f}★" for d in others[-12:])
-        embed.add_field(name=f"{len(others)} difficulties", value=shown, inline=False)
-    if map_data["backgroundImageUrl"]:
-        embed.set_image(url=map_data["backgroundImageUrl"])
-    return embed
+async def draw_map(map_data, difficulty):
+    plain, fast = await asyncio.gather(
+        pp_table(map_data, difficulty, []), pp_table(map_data, difficulty, ["NC"])) if difficulty else (None, None)
+    return await map_card(map_data, difficulty, [("NM", plain), ("NC", fast)])
+
+
+def star_span(map_data):
+    stars = sorted(d["starRating"] or 0 for d in map_data["difficulties"])
+    if not stars:
+        return ""
+    return f"{stars[0]:.1f}★, " if len(stars) == 1 else f"{stars[0]:.1f} to {stars[-1]:.1f}★, "
 
 
 class MapView(OwnedView):
     """The map card, with menus for its difficulties and the other search results"""
 
-    def __init__(self, owner_id, channel_id, maps, map_data, difficulty):
+    def __init__(self, owner_id, channel_id, maps, map_data, difficulty, pick=hardest):
         super().__init__(owner_id)
         self.channel_id, self.maps = channel_id, maps
-        self.map, self.difficulty = map_data, difficulty
+        self.map, self.difficulty, self.pick = map_data, difficulty, pick
         self._build()
 
     def _build(self):
         self.clear_items()
         if len(self.maps) > 1:
-            self._menu("Other results", self._pick_map, [
+            self._menu("Results", self._pick_map, [
                 discord.SelectOption(label=m["songName"][:100] or "Untitled", value=m["mapsetId"],
-                                     description=f"{m['artistName']}, by {m['mapper']} ({m['status']})"[:100],
+                                     description=f"{star_span(m)}{m['status']}, {m['artistName']}, by {m['mapper']}"[:100],
                                      default=m["mapsetId"] == self.map["mapsetId"]) for m in self.maps[:25]])
         difficulties = sorted(self.map["difficulties"], key=lambda d: -(d["starRating"] or 0))[:25]
         if len(difficulties) > 1:
@@ -112,28 +86,32 @@ class MapView(OwnedView):
 
     def _pick_map(self, map_id):
         self.map = next(m for m in self.maps if m["mapsetId"] == map_id)
-        self.difficulty = hardest(self.map)
+        self.difficulty = self.pick(self.map)
 
     def _pick_difficulty(self, difficulty_id):
         self.difficulty = next(d for d in self.map["difficulties"] if d["id"] == difficulty_id)
 
     async def _show(self, interaction):
         self.remember()
-        embed = await map_embed(self.map, self.difficulty)
+        card = await draw_map(self.map, self.difficulty)
         self._build()
-        await interaction.edit_original_response(embed=embed, view=self)
+        # attachments=[] takes the old picture off
+        await interaction.edit_original_response(**card.message(), content=None, attachments=[], view=self)
 
     def remember(self):
         db.set_channel_map(self.channel_id, self.map["mapsetId"], self.difficulty and self.difficulty["name"])
 
 
-async def send_map(ctx, maps, difficulty_name=None):
+async def send_map(ctx, maps, difficulty_name=None, note=None, pick=hardest):
+    maps = maps[:25]  # what fits in the menu
     map_data = maps[0]
     difficulty = fmt.find_difficulty(map_data["difficulties"], difficulty_name) if difficulty_name else None
-    difficulty = difficulty or hardest(map_data)
-    view = MapView(ctx.author.id, ctx.channel.id, maps, map_data, difficulty)
+    difficulty = difficulty or pick(map_data)
+    view = MapView(ctx.author.id, ctx.channel.id, maps, map_data, difficulty, pick)
     view.remember()
-    view.sent = await ctx.respond(embed=await map_embed(map_data, difficulty), view=view)
+    card = await draw_map(map_data, difficulty)
+    card.content = note
+    view.sent = await ctx.respond(**card.message(), view=view)
 
 
 class Maps(commands.Cog):
@@ -152,37 +130,49 @@ class Maps(commands.Cog):
     # --- map ---------------------------------------------------------------
 
     @commands.slash_command(name="map", description="Find a map, or show the last one in this channel")
-    @discord.option("search", str, description="Song, artist, mapper, tag or a map link", required=False)
-    @discord.option("status", str, description="Only maps with this status", choices=STATUSES, default="all")
-    async def map_slash(self, ctx, search=None, status="all"):
-        link = MAP_LINK.search(search or "")
-        await self._map(ctx, Args([search] if search else [], map_id=link and link.group(1)), status)
+    @discord.option("search", str, description="Song, artist, mapper, tag, map link, or filters like bpm>180 length<1:30", required=False)
+    @discord.option("min_stars", float, description="Has a difficulty at least this hard", min_value=0, max_value=100, required=False)
+    @discord.option("max_stars", float, description="Has a difficulty at most this hard", min_value=0, max_value=100, required=False)
+    @discord.option("status", str, description="Only maps with this status", choices=mapsearch.STATUSES, required=False)
+    @discord.option("sort", str, description="How to order them", choices=list(mapsearch.SORTS), required=False)
+    async def map_slash(self, ctx, search=None, min_stars=None, max_stars=None, status=None, sort=None):
+        found, text = mapsearch.read(search or "")
+        if min_stars is not None:
+            found.limit("stars", ">", min_stars)
+        if max_stars is not None:
+            found.limit("stars", "<", max_stars)
+        found.status, found.sort = status or found.status, sort or found.sort
+        link = MAP_LINK.search(text)
+        await self._map(ctx, Args([text] if text else [], map_id=link and link.group(1)), found)
 
-    @commands.command(name="map", aliases=["m"])
+    @commands.command(name="map", aliases=["m", "search"])
     async def map_prefix(self, ctx, *, text=""):
+        found, text = mapsearch.read(text)
         args = parse(text)
         # Searches can hold small numbers, which other commands read as an index
         if not args.map_id and not args.difficulty:
             args = Args([text] if text else [])
-        await self._map(ctx, args)
+        await self._map(ctx, args, found)
 
-    async def _map(self, ctx, args, status="all"):
+    async def _map(self, ctx, args, search):
         await begin(ctx)
         if args.map_id:
             return await send_map(ctx, [await api.get_map(args.map_id)], args.difficulty)
-        if not args.text:
+        if not args.text and not search.filtered:
             last = db.get_channel_map(ctx.channel.id)
             if not last:
-                raise UserError("Say what to search for, like `>map kizuna`.")
+                raise UserError(f"Say what to search for, like `{config.PREFIX}map kizuna` or `{config.PREFIX}map stars>6 bpm>180`.")
             return await send_map(ctx, [await api.get_map(last["map_id"])], args.difficulty or last["difficulty"])
-        maps = (await api.search_maps(search=args.text, status=status, sortBy="playCount", limit=25))["maps"]
+        search.text = args.text or ""
+        maps, note = await mapsearch.find(search)
         if not maps:
-            raise UserError(f"No maps found for `{args.text[:80]}`.")
-        await send_map(ctx, maps, args.difficulty)
+            what = f" for **{fmt.escape(search.text, 80)}**" if search.text else ""
+            raise UserError(f"No maps found{what}{' with those filters' if search.filtered else ''}.")
+        await send_map(ctx, maps, args.difficulty, note, search.pick)
 
     # --- map leaderboard ---------------------------------------------------
 
-    @commands.slash_command(name="maplb", description="The leaderboard of the last map in this channel")
+    @commands.slash_command(name="mapleaderboard", description="The leaderboard of the last map in this channel")
     @discord.option("difficulty", str, description="Difficulty name", required=False)
     @discord.option("mods", str, description="Only scores with these mods, like NC or NM", required=False)
     @discord.option("sort", str, description="What to rank by", choices=BOARD_SORTS, default="score")
@@ -194,7 +184,7 @@ class Maps(commands.Cog):
         args.difficulty, args.sort, args.mods = difficulty, sort, modlib.parse(mods) if mods else None
         await self._board(ctx, args)
 
-    @commands.command(name="maplb", aliases=["mlb", "mapleaderboard"])
+    @commands.command(name="mapleaderboard", aliases=["mlb", "maplb"])
     async def maplb_prefix(self, ctx, *, text=""):
         args = parse(text)
         args.difficulty = args.difficulty or args.text

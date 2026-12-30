@@ -1,5 +1,5 @@
 """The image /recent answers with"""
-from PIL import Image, ImageDraw
+from PIL import ImageDraw
 
 import config
 from utils import canvas as c, fmt, mods as modlib, pp as ppmath
@@ -12,10 +12,6 @@ HITS = (("Perfect", "perfect", (74, 222, 128)), ("Good", "good", (250, 204, 21))
         ("Ok", "ok", (251, 146, 60)), ("Miss", "miss", (239, 68, 68)))
 
 
-def _rgb(value):
-    return value >> 16, value >> 8 & 255, value & 255
-
-
 def _header(card, draw, profile, avatar, play, map_data, difficulty, notes):
     c.avatar(card, draw, avatar, profile["username"], (MARGIN + 4, 32), 68, c.PINK, ring=4)
     x = MARGIN + 92
@@ -23,15 +19,13 @@ def _header(card, draw, profile, avatar, play, map_data, difficulty, notes):
     c.draw_text(draw, (x + name + 18, 77), f"#{profile['globalRank'] or 0:,}  {profile['totalPP']:,.0f}pp", 26, 700, c.SOFT)
     right = WIDTH - MARGIN
     if map_data:
-        color = _rgb(config.status_colors.get(map_data["status"], config.ACCENT))
+        color = c.rgb(config.status_colors.get(map_data["status"], config.ACCENT))
         right -= c.pill(card, draw, (right, 42), map_data["status"].title(), color, align="right", text=c.BOTTOM) + 12
     for note in notes:
         right -= c.pill(card, draw, (right, 42), note, (70, 70, 100), align="right") + 12
 
     room = WIDTH - 2 * MARGIN - 270
-    size = 56
-    while size > 40 and c.text_width(play["bt"], size, 900) > room:
-        size -= 2
+    size = c.fit(play["bt"], 56, 40, room)
     c.draw_text(draw, (MARGIN, 190), c.shorten(play["bt"], size, 900, room), size, 900)
     credit = play["ba"] + (f", mapped by {map_data['mapper']}" if map_data else "")
     c.draw_text(draw, (MARGIN, 234), c.shorten(credit, 28, 700, room), 28, 700, c.SOFT)
@@ -94,10 +88,7 @@ def _hits(card, draw, judgments, top):
 
 def draw_card(profile, play, map_data, difficulty, fc, notes, avatar, cover):
     card = c.background((WIDTH, HEIGHT))
-    if cover:
-        # Dark enough for the text, fading out into the background
-        fade = Image.linear_gradient("L").resize(COVER).point(lambda v: round(255 * (1 - (v / 255) ** 3)))
-        card.paste(Image.blend(cover, Image.new("RGB", COVER, (16, 16, 32)), 0.62), (0, 0), fade)
+    c.cover_header(card, cover, COVER)
     draw = ImageDraw.Draw(card)
     _header(card, draw, profile, avatar, play, map_data, difficulty, notes)
     _numbers(card, draw, play, fc, 392)

@@ -5,13 +5,14 @@ import discord
 from discord.ext import commands, tasks
 
 import config
-from cogs.scores import score_embed
+from cogs.scores import play_card
 from utils import api, db, fmt
 from utils.args import parse
 from utils.checks import begin, require_permission
 from utils.errors import ApiError, NotFound, UserError
 from utils.logger import exception, warn
 from utils.resolve import player_autocomplete, resolve_player
+from utils.views import post_card
 
 
 def new_top_plays(profile, tracker):
@@ -91,11 +92,11 @@ class Tracking(commands.Cog):
             raise UserError("That player isn't tracked in this channel.")
         await ctx.respond("Stopped tracking them here.")
 
-    @commands.slash_command(name="tracked", description="Players tracked in this server")
+    @commands.slash_command(name="tracklist", description="Players tracked in this server")
     async def tracked_slash(self, ctx):
         await self._tracked(ctx)
 
-    @commands.command(name="tracked", aliases=["tracking"])
+    @commands.command(name="tracklist", aliases=["tl", "tracked", "tracking"])
     async def tracked_prefix(self, ctx):
         await self._tracked(ctx)
 
@@ -139,9 +140,9 @@ class Tracking(commands.Cog):
         if not channel:
             return
         for place, play in plays[-5:]:
-            embed = await score_embed(profile, play, [f"New personal best #{place}"])
+            card = await play_card(profile, play, [f"Personal best #{place}"])
             try:
-                await channel.send(embed=embed)
+                await post_card(channel, card, f"**{fmt.escape(profile['username'])}** has a new #{place} best play! {fmt.ago(play['at'])}")
             except discord.HTTPException as e:
                 warn(f"Couldn't post a tracked play in channel {channel.id}: {e}")
                 return

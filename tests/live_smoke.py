@@ -23,25 +23,27 @@ ROLE = 4 * 10 ** 17
 MAP = "8y30cbjfxr6u"
 
 PREFIX = [
-    "help", "ping", "uptime", "status", "u", "u NuzzyBat", f"u <@{OTHER}>", "!profile nobody_has_this", "rs", "rs +NC 2",
+    "help", "help map", "help c", "help maps", "!help nonsense", "ping", "uptime", "status", "u", "u NuzzyBat", f"u <@{OTHER}>", "!profile nobody_has_this", "rs", "rs +NC 2",
     "rs relikOS", "!rs -i 5000", "top", "top +NC -s acc", "top relikOS 3", "!top -s nonsense", "rb", "firsts", "snipes",
-    "whatif 200", "wi 400 relikOS", "!wi abc", "!wi", "pp 4000", "pp 10", "cs relikOS", "comparestats Alan1234 NuzzyBat", "!cs",
-    "!cs Alan1234", "m kizuna", "m 2 phut hon", "!m zzzzqqqq", f"m https://rhythmtyper.net/map/{MAP}", "m", "mlb", "mlb +NC -s pp",
+    "whatif 200", "wi 400 relikOS", "!wi abc", "!wi", "pp 4000", "pp 10", "compare relikOS", "pc Alan1234 NuzzyBat", "!compare",
+    "!cs Alan1234", "m kizuna", "m 2 phut hon", "!m zzzzqqqq", "m fredom dive", "m stars>6 stars<6.5 bpm>180 length<1:30", "m sort=new status=ranked", "m keys=40 od>7 -s stars",
+    "!m stars>abc", "!m stars>8 stars<3", "!m status=cool", "m king status=ranked", f"m https://rhythmtyper.net/map/{MAP}", "m", "mlb", "mlb +NC -s pp",
     "mlb Hard", "!mlb nodiff", f"mlb https://rhythmtyper.net/beatmap/{MAP}", "c", "c relikOS",
-    f"c https://rhythmtyper.net/map/{MAP}", "rec", "lb", "lb US", "lb score 45", "!lb zz", "slb", "tp", "countries", "daily",
+    f"c https://rhythmtyper.net/map/{MAP}", "rec", "lb", "lb US", "lb score 45", "!lb zz", "slb", "tp", "countries", "daily", "account", "search kizuna",
     "track relikOS -top 20", "tracked", "untrack relikOS", "!untrack relikOS", f"setdaily <#{CHANNEL}>", "stopdaily",
     "!link Alan1234", "notacommand",
 ]
 SLASH = [
     ("profile", {}), ("profile", {"user": "relikOS"}), ("recent", {"index": 2}), ("recent", {"mods": "NC"}),
     ("top", {"sort": "date", "mods": "nm"}), ("top", {"user": f"<@{OTHER}>", "index": 1}),
-    ("compare", {"map": f"https://rhythmtyper.net/map/{MAP}", "difficulty": "ck you"}), ("!compare", {"map": "junk"}),
-    ("firsts", {}), ("snipes", {}), ("comparestats", {"player": "relikOS"}), ("comparestats", {"player": "relikOS", "other": "NuzzyBat"}),
+    ("scores", {"map": f"https://rhythmtyper.net/map/{MAP}", "difficulty": "ck you"}), ("!scores", {"map": "junk"}),
+    ("firsts", {}), ("snipes", {}), ("compare", {"player": "relikOS"}), ("compare", {"player": "relikOS", "other": "NuzzyBat"}),
     ("whatif", {"pp": 250.5}), ("pp", {"goal": 3700}), ("map", {"search": "king", "status": "ranked"}), ("map", {}),
-    ("maplb", {"mods": "NC", "sort": "accuracy"}), ("recommend", {}), ("leaderboard", {"country": "de", "rank": 22}),
-    ("leaderboard", {"sort": "score"}), ("topplays", {}), ("countries", {}), ("serverlb", {}), ("daily", {}),
-    ("track", {"user": "NuzzyBat"}), ("tracked", {}), ("untrack", {"user": "NuzzyBat"}), ("!verify", {}),
-    ("!link", {"username": "Alan1234"}), ("help", {}), ("ping", {}), ("uptime", {}), ("status", {}), ("setdaily", {"channel": CHANNEL}), ("setdailyping", {"role": ROLE}), ("stopdaily", {}), ("!stopdaily", {}),
+    ("map", {"min_stars": 7.0, "sort": "new"}), ("map", {"search": "bpm>200", "max_stars": 4.0, "status": "ranked"}), ("!map", {"min_stars": 9.0, "max_stars": 2.0}),
+    ("mapleaderboard", {"mods": "NC", "sort": "accuracy"}), ("recommend", {}), ("leaderboard", {"country": "de", "rank": 22}),
+    ("leaderboard", {"sort": "score"}), ("records", {}), ("countryleaderboard", {}), ("serverleaderboard", {}), ("daily", {}),
+    ("track", {"user": "NuzzyBat"}), ("tracklist", {}), ("untrack", {"user": "NuzzyBat"}), ("!verify", {}),
+    ("!link", {"username": "Alan1234"}), ("help", {}), ("help", {"command": "top"}), ("ping", {}), ("uptime", {}), ("account", {}), ("dailychannel", {"channel": CHANNEL}), ("dailyrole", {"role": ROLE}), ("dailyoff", {}), ("!dailyoff", {}),
     ("unlink", {}), ("!recent", {}), ("link", {"username": "Alan1234"}), ("!verify", {}),
 ]
 
@@ -119,7 +121,7 @@ async def background_jobs(bot, broken, people):
 
 
 async def map_menus(broken):
-    from cogs.maps import MapView, hardest, map_embed
+    from cogs.maps import MapView, draw_map, hardest
     maps = (await api.search_maps(status="ranked", sortBy="playCount", limit=25))["maps"]
     view = MapView(ME, CHANNEL, maps, maps[0], hardest(maps[0]))
     broken.extend(f"map menu: {p}" for p in check({"view": view}))
@@ -128,7 +130,7 @@ async def map_menus(broken):
         view._pick_difficulty(m["difficulties"][0]["id"])
         view.remember()
         view._build()
-        broken.extend(f"map menu {m['songName']}: {p}" for p in check({"view": view, "embed": await map_embed(m, m["difficulties"][0])}))
+        broken.extend(f"map menu {m['songName']}: {p}" for p in check({"view": view, **(await draw_map(m, m["difficulties"][0])).message()}))
     for m in maps[:8]:
         await one(m)
 
@@ -261,7 +263,8 @@ async def main():
         await asyncio.gather(*(one(n, j) for n, j in jobs))
 
     # These change the state they share, so they run in order afterwards
-    ordered = {"track", "tracked", "untrack", "stopdaily", "setdaily", "setdailyping", "link", "unlink", "verify", "status"}
+    ordered = {"track", "tracked", "tracklist", "untrack", "stopdaily", "setdaily", "dailychannel", "dailyrole", "dailyoff",
+               "link", "unlink", "verify", "status", "account"}
     calls = [(t, t.split()[0], prefix, (t,)) for t in PREFIX] + [(c, c, slash, (c, o)) for c, o in SLASH]
     after_unlink = False
     loose, later = [], []

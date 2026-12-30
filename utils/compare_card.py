@@ -1,4 +1,4 @@
-"""The image /comparestats answers with"""
+"""The image /compare answers with"""
 import asyncio
 
 from PIL import ImageDraw
@@ -41,9 +41,7 @@ def _player(card, draw, profile, avatar, flag, x, color):
     top = 48
     c.avatar(card, draw, avatar, profile["username"], (x - AVATAR / 2, top), AVATAR, color)
 
-    size = 46
-    while size > 28 and c.text_width(profile["username"], size, 900) > 330:
-        size -= 2
+    size = c.fit(profile["username"], 46, 28, 330)
     c.draw_text(draw, (x, 300), c.shorten(profile["username"], size, 900, 330), size, 900, align="center")
 
     c.country_line(card, draw, profile, flag, x, 342, "center")
@@ -135,4 +133,4 @@ async def compare_card(p1, p2, data):
 
     text = f"{p1['username']} {result['player1Wins']} - {result['player2Wins']} {p2['username']} in maps won by pp. "
     text += ". ".join(f"{label}: {left} and {right}" for label, left, right, _ in _stats(p1, p2))
-    return Card(file, "comparestats.png", text, [(p["username"], fmt.user_url(p["userId"])) for p in (p1, p2)])
+    return Card(file, "compare.png", text, [(p["username"], fmt.user_url(p["userId"])) for p in (p1, p2)])

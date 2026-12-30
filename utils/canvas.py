@@ -155,6 +155,13 @@ def shorten(text, size, weight, width):
     return text.rstrip() + "…"
 
 
+def fit(text, size, smallest, width):
+    """The biggest text size, down to smallest, that fits the width"""
+    while size > smallest and text_width(str(text), size, 900) > width:
+        size -= 2
+    return size
+
+
 def draw_text(draw, xy, text, size, weight=700, fill=WHITE, align="left"):
     """xy is on the text's baseline. Returns the width."""
     x, y = xy
@@ -229,6 +236,17 @@ def cover_tile(card, image, xy, size):
         picture(card, Image.blend(image, Image.new("RGB", size, (16, 16, 32)), 0.7), xy, 18)
     else:
         panel(card, (*xy, *size), 18, (42, 42, 62))
+
+
+def cover_header(card, image, size):
+    """A map's cover along the top, dark enough for text and fading into the background"""
+    if image:
+        fade = Image.linear_gradient("L").resize(size).point(lambda v: round(255 * (1 - (v / 255) ** 3)))
+        card.paste(Image.blend(image, Image.new("RGB", size, (16, 16, 32)), 0.62), (0, 0), fade)
+
+
+def rgb(value):
+    return value >> 16, value >> 8 & 255, value & 255
 
 
 def background(size):

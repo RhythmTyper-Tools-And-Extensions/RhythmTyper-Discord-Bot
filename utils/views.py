@@ -19,7 +19,8 @@ class Card:
     content: str = None
 
     def message(self):
-        parts = {"file": discord.File(self.image, self.name, description=self.description[:1000])}
+        # A copy, since one card can go to several channels
+        parts = {"file": discord.File(BytesIO(self.image.getvalue()), self.name, description=self.description[:1000])}
         return {**parts, "content": self.content} if self.content else parts
 
     def add_links(self, view):
@@ -31,6 +32,17 @@ async def send_card(ctx, card):
     view = discord.ui.View()
     card.add_links(view)
     await ctx.respond(**card.message(), view=view)
+
+
+async def post_card(channel, card, content, **kwargs):
+    """Sends a card nobody asked for, as text where the bot isn't allowed to attach pictures"""
+    if channel.permissions_for(channel.guild.me).attach_files:
+        view = discord.ui.View()
+        card.add_links(view)
+        await channel.send(**{**card.message(), "content": content}, view=view, **kwargs)
+    else:
+        links = " • ".join(f"[{label}](<{url}>)" for label, url in card.links)
+        await channel.send(content=f"{content}\n{discord.utils.escape_markdown(card.description[:1200])}\n{links}", **kwargs)
 
 
 class OwnedView(discord.ui.View):

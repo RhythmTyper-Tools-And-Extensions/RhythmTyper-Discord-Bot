@@ -21,9 +21,7 @@ def _header(card, draw, profile, avatar, flag):
     c.draw_text(draw, (right, 190), f"{profile['totalPP']:,.0f}pp", 46, 900, c.PINK, "right")
 
     room = right - rank_width - 40 - x
-    size = 60
-    while size > 36 and c.text_width(profile["username"], size, 900) > room:
-        size -= 2
+    size = c.fit(profile["username"], 60, 36, room)
     c.draw_text(draw, (x, 118), c.shorten(profile["username"], size, 900, room), size, 900)
     c.country_line(card, draw, profile, flag, x, 166)
     if profile["createdAt"]:

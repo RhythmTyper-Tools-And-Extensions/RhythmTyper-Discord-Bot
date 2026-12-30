@@ -67,11 +67,11 @@ class Leaderboard(commands.Cog):
             return embed
         await send_pages(ctx, page, LAST_RANK // PER_PAGE, (rank - 1) // PER_PAGE)
 
-    @commands.slash_command(name="topplays", description="The highest pp plays in the whole game")
+    @commands.slash_command(name="records", description="The highest pp plays in the whole game")
     async def topplays_slash(self, ctx):
         await self._top_plays(ctx)
 
-    @commands.command(name="topplays", aliases=["tp"])
+    @commands.command(name="records", aliases=["tp", "topplays"])
     async def topplays_prefix(self, ctx):
         await self._top_plays(ctx)
 
@@ -91,11 +91,11 @@ class Leaderboard(commands.Cog):
                 for r in rows))
         await send_pages(ctx, page, -(-total // per_page))
 
-    @commands.slash_command(name="countries", description="Countries ranked by pp")
+    @commands.slash_command(name="countryleaderboard", description="Countries ranked by pp")
     async def countries_slash(self, ctx):
         await self._countries(ctx)
 
-    @commands.command(name="countries", aliases=["clb"])
+    @commands.command(name="countryleaderboard", aliases=["clb", "countries"])
     async def countries_prefix(self, ctx):
         await self._countries(ctx)
 
@@ -110,11 +110,11 @@ class Leaderboard(commands.Cog):
                 f"{r['playerCount']:,} players" for r in rows))
         await send_pages(ctx, page, -(-total // PER_PAGE))
 
-    @commands.slash_command(name="serverlb", description="Linked players in this server, ranked by pp")
+    @commands.slash_command(name="serverleaderboard", description="Linked players in this server, ranked by pp")
     async def serverlb_slash(self, ctx):
         await self._server(ctx)
 
-    @commands.command(name="serverlb", aliases=["slb", "server"])
+    @commands.command(name="serverleaderboard", aliases=["slb", "serverlb", "server"])
     async def serverlb_prefix(self, ctx):
         await self._server(ctx)
 
