@@ -112,6 +112,9 @@ async def _call(path, params=None, *, ttl, bucket="read", fresh=False, method="G
     return value
 
 
+_MOST = 500  # scores or difficulties the game gives in one answer
+
+
 # --- Players ---------------------------------------------------------------
 
 async def profile(user_id, fresh=False):
@@ -119,6 +122,11 @@ async def profile(user_id, fresh=False):
         return await _call(f"/v2/profile/{user_id}", ttl=20, fresh=fresh)
     except NotFound:
         raise NotFound("That RhythmTyper player doesn't exist anymore.") from None
+
+
+async def profile_once(user_id):
+    """A profile that isn't kept, for going through many players"""
+    return await _request("GET", f"/v2/profile/{user_id}", None, None, "read")
 
 
 async def players():
@@ -132,6 +140,17 @@ async def search_users(query, limit=10):
 
 async def first_places(user_id):
     return (await _call(f"/v2/user/{user_id}/firstPlaceScores", ttl=120))["scores"]
+
+
+async def played(user_id, ranked):
+    """(best pp by (map id, difficulty name), the ones never played) over the `ranked` maps' difficulties"""
+    scores = (await _call(f"/v2/user/{user_id}/bestScores", {"limit": _MOST}, ttl=120, bucket="board"))["scores"]
+    best = {(s["mapId"], s["difficultyName"]): s["pp"] or 0 for s in scores}
+    if len(scores) < _MOST:
+        return best, {(m["mapsetId"], d["name"]) for m in ranked for d in m["difficulties"]} - set(best)
+    # They've played more than one answer holds, so the few they haven't are asked for instead
+    rest = (await _call(f"/v2/user/{user_id}/unplayedDifficulties", {"limit": _MOST}, ttl=120, bucket="board"))["unplayed"]
+    return best, {(d["mapId"], d["difficultyName"]) for d in rest}
 
 
 async def compare(user1, user2):

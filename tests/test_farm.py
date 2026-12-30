@@ -59,6 +59,32 @@ class FarmTest(unittest.TestCase):
         self.assertEqual(farm.find([mapset("a", chart("x", 3))], self.plays, self.skill, ["NC", "HT"], self.search), [])
         self.assertEqual(farm.read_skill([], {}).plays, [])
 
+    def test_only_farm_maps_when_asked(self):
+        maps = [mapset("a", chart("x", 4.4)), mapset("b", chart("x", 4.4))]
+        plain, = [p for p in farm.find(maps, self.plays, self.skill, ["NM"], self.search) if p.map["mapsetId"] == "b"]
+        pick, = farm.find(maps, self.plays, self.skill, ["NM"], self.search, known={("b", "x", "NM"): (9, 1.2)})
+        self.assertAlmostEqual(pick.pp, plain.pp * 1.2)
+
+    def test_study_finds_popular_and_generous_maps(self):
+        maps = [mapset(f"m{i}", chart("x", 3 + i / 50, 5 + i / 50)) for i in range(100)]
+        study = farm.Study(maps)
+        for player in range(30):
+            has = [0, 1] + [2 + (player * 7 + k * 3) % 98 for k in range(25)]  # 0 and 1 are in everybody's top plays
+            share = lambda i: 0.2 if i == 1 else 0.5
+            study.add({"topPlays": [play(f"m{i}", "x", pp.strain_from_stars(3 + i / 50) * share(i)) for i in dict.fromkeys(has)]})
+        found = study.result()
+        self.assertEqual(study.players, 30)
+        self.assertIn(("m0", "x", "NM"), found)
+        self.assertNotIn(("m1", "x", "NM"), found)  # everybody has it, but it pays badly
+        self.assertLess(len(found), 10)
+        self.assertEqual(farm.Study(maps).result(), {})
+
+    def test_only_keeps_the_wanted_difficulties(self):
+        maps = [mapset("a", chart("easy", 1), chart("hard", 4)), mapset("b", chart("easy", 1))]
+        kept = farm.only(maps, lambda m, d: d["name"] == "hard")
+        self.assertEqual([(m["mapsetId"], [d["name"] for d in m["difficulties"]]) for m in kept], [("a", ["hard"])])
+        self.assertEqual(len(maps[0]["difficulties"]), 2)  # the shared list stays whole
+
     def test_asking_for_an_amount(self):
         picks = farm.find([mapset(f"n{i}", chart("x", 3 + i / 5)) for i in range(20)], self.plays, self.skill, ["NM"], self.search, 40)
         self.assertTrue(picks)

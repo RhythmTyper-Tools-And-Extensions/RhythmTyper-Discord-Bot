@@ -50,6 +50,16 @@ CREATE TABLE IF NOT EXISTS daily_maps (
     day TEXT PRIMARY KEY,
     map_id TEXT NOT NULL
 );
+-- The farm maps, worked out again every day
+CREATE TABLE IF NOT EXISTS farm_maps (
+    map_id TEXT NOT NULL,
+    difficulty TEXT NOT NULL,
+    speed TEXT NOT NULL,
+    players INTEGER NOT NULL,
+    ease REAL NOT NULL,
+    found_at INTEGER NOT NULL,
+    PRIMARY KEY (map_id, difficulty, speed)
+);
 -- What the owner was already told, so a restart doesn't repeat it
 CREATE TABLE IF NOT EXISTS notices (
     key TEXT PRIMARY KEY,
@@ -138,6 +148,23 @@ def update_peak(user_id, rank, achieved_at):
 
 
 # --- The channel's last map ------------------------------------------------
+
+def set_farm_maps(found):
+    """found is what farm.Study.result gave"""
+    now = int(time.time())
+    _conn.execute("BEGIN")
+    try:
+        _conn.execute("DELETE FROM farm_maps")
+        _conn.executemany("INSERT INTO farm_maps VALUES (?, ?, ?, ?, ?, ?)", [(*key, *value, now) for key, value in found.items()])
+        _conn.execute("COMMIT")
+    except Exception:
+        _conn.execute("ROLLBACK")
+        raise
+
+
+def farm_maps():
+    return {(r["map_id"], r["difficulty"], r["speed"]): (r["players"], r["ease"]) for r in fetch("SELECT * FROM farm_maps")}
+
 
 def set_channel_map(channel_id, map_id, difficulty=None):
     execute("INSERT OR REPLACE INTO channel_maps VALUES (?, ?, ?)", channel_id, map_id, difficulty)

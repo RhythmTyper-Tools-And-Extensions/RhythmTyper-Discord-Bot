@@ -4,7 +4,7 @@ import discord
 from discord.ext import commands
 
 import config
-from utils import api, db, farm, fmt, mapsearch, mods as modlib, pp as ppmath, upkeep
+from utils import api, canvas as c, db, farm, fmt, mapsearch, mods as modlib, pp as ppmath, upkeep
 from utils.args import MAP_LINK, Args, parse
 from utils.checks import begin
 from utils.errors import UserError
@@ -15,6 +15,7 @@ from utils.views import OwnedView, send_list
 
 BOARD_SORTS = ["score", "pp", "accuracy", "misses"]
 HAS_BOARD = ("ranked", "qualified", "loved")
+FEW = 5  # with fewer new maps than this, >rec adds ones to improve on
 
 
 def hardest(map_data):
@@ -249,29 +250,50 @@ class Maps(commands.Cog):
     async def _recommend(self, ctx, target):
         await begin(ctx)
         user_id = await resolve_player(ctx, target)
-        profile, data = await asyncio.gather(api.profile(user_id), api.search_maps(
-            recommendedFor=user_id, unplayedBy=user_id, status="ranked", sortBy="playCount", limit=25))
-        if not data["maps"]:
-            raise UserError("There's nothing left at that level, every ranked map has been played!")
-        span = data["recommendedRange"]
+        profile, level, ranked = await asyncio.gather(
+            api.profile(user_id), api.search_maps(recommendedFor=user_id, status="ranked", limit=1), api.ranked_maps())
+        span = level["recommendedRange"]
+        best, unplayed = await api.played(user_id, ranked)
+
+        new = farm.only(ranked, lambda m, d: (m["mapsetId"], d["name"]) in unplayed and span["min"] <= (d["starRating"] or 0) <= span["max"])
+        new.sort(key=lambda m: -m["playCount"])
+        better = []
+        if len(new) < FEW and await upkeep.stars_ok():
+            skill = farm.read_skill(profile["topPlays"], await api.map_details(p["bid"] for p in profile["topPlays"]))
+            if len(skill.plays) >= 5:
+                done = farm.only(ranked, lambda m, d: (m["mapsetId"], d["name"]) not in unplayed)
+                better = farm.find(done, profile["topPlays"], skill, skill.speeds, mapsearch.read("")[0])[:FEW - len(new)]
+        if not new and not better:
+            raise UserError(f"**{fmt.escape(profile['username'])}** has played every ranked map at their level!")
+
+        def new_row(i, m):
+            fits = sorted(m["difficulties"], key=lambda d: d["starRating"])
+            stars = " to ".join(dict.fromkeys(f"{d['starRating']:.1f}" for d in (fits[0], fits[-1])))
+            return Row(m["songName"], ", ".join(d["name"] for d in fits), f"by {m['mapper']}", str(i), f"{stars}★",
+                       f"{fmt.length(fmt.map_length(m))}  {m['playCount']:,} plays",
+                       cover=fits[-1]["backgroundUrl"] or m["backgroundImageUrl"], link=fmt.map_url(m["mapsetId"]))
+
+        def better_row(i, p):
+            now = best.get((p.map["mapsetId"], p.difficulty["name"]), p.now)
+            return Row(p.map["songName"], p.difficulty["name"], f"{modlib.label(farm.SPEEDS[p.speed])}  {p.stars:.2f}★", str(i),
+                       f"about {p.pp:,.0f}pp", f"played, best so far {now:,.0f}pp",
+                       cover=p.difficulty["backgroundUrl"] or p.map["backgroundImageUrl"], color=c.BLUE, link=fmt.map_url(p.map["mapsetId"]))
+
+        new = new[:25]
+        rows = [new_row(i, m) for i, m in enumerate(new, 1)] + [better_row(i, p) for i, p in enumerate(better, len(new) + 1)]
+        level = f"{max(span['min'], 0):.1f} to {span['max']:.1f}★"
+        head = Head("Maps to try", f"Around {level}, going by {profile['username']}'s best plays",
+                    f"{len(new)} new, {len(better)} to improve" if better else "", avatar=profile["profilePictureUrl"])
+        if better and not new:
+            head.under = f"{profile['username']} played everything around {level}, so here's what to improve"
 
         async def page(items, start):
-            rows = []
-            for i, m in enumerate(items, start + 1):
-                fits = sorted((d for d in m["difficulties"] if span["min"] <= (d["starRating"] or 0) <= span["max"]),
-                              key=lambda d: d["starRating"])
-                stars = " to ".join(dict.fromkeys(f"{d['starRating']:.1f}" for d in (fits[:1] + fits[-1:])))
-                rows.append(Row(m["songName"], ", ".join(d["name"] for d in fits), f"by {m['mapper']}", str(i), f"{stars}★",
-                                f"{fmt.length(fmt.map_length(m))}  {m['playCount']:,} plays",
-                                cover=(fits and fits[-1]["backgroundUrl"]) or m["backgroundImageUrl"], link=fmt.map_url(m["mapsetId"])))
-            return await list_card(Head(
-                "Maps to try", f"Around {max(span['min'], 0):.1f} to {span['max']:.1f}★, going by {profile['username']}'s best plays",
-                avatar=profile["profilePictureUrl"]), rows)
-        await send_list(ctx, data["maps"], page)
+            return await list_card(head, items)
+        await send_list(ctx, rows, page)
 
     # --- farm --------------------------------------------------------------
 
-    @commands.slash_command(name="farm", description="Ranked maps that would raise your pp the most")
+    @commands.slash_command(name="farm", description="Farm maps that would raise your pp the most")
     @discord.option("mods", str, description="Which speed to play at. DT counts the same as NC.", choices=["NM", "NC", "DT", "HT"], required=False)
     @discord.option("pp", int, description="Maps worth about this much for you", min_value=1, max_value=2000, required=False)
     @discord.option("filters", str, description="Like length<1:30 bpm>180 stars<7", required=False)
@@ -301,6 +323,9 @@ class Maps(commands.Cog):
         await begin(ctx)
         if not await upkeep.stars_ok():
             raise UserError("The game's pp formula just changed, so I can't work this out yet. I check for it by myself, so try again later.")
+        known = db.farm_maps()
+        if not known:
+            raise UserError("I'm still finding out which maps are farm maps. That takes about 10 minutes after my first start, so try again soon.")
         profile = await api.profile(await resolve_player(ctx, target))
         details, maps = await asyncio.gather(api.map_details(p["bid"] for p in profile["topPlays"]), api.ranked_maps())
         skill = farm.read_skill(profile["topPlays"], details)
@@ -308,10 +333,10 @@ class Maps(commands.Cog):
         if len(skill.plays) < 5:
             raise UserError(f"**{name}** needs at least 5 ranked plays first, so I know what fits. `{config.PREFIX}m status=ranked stars<3` has easy ones.")
         speeds = skill.speeds if mods is None else [farm.speed_of(mods)]
-        picks = farm.find(maps, profile["topPlays"], skill, speeds, search, amount)
+        picks = farm.find(maps, profile["topPlays"], skill, speeds, search, amount, known)
         if not picks:
             ways = ["other mods"] + ["another pp amount"] * bool(amount) + ["fewer filters"] * bool(search.filtered)
-            raise UserError(f"I found no map like that which would raise **{name}**'s pp. Try {' or '.join(ways)}.")
+            raise UserError(f"I found no farm map like that which would raise **{name}**'s pp. Try {' or '.join(ways)}, or `{config.PREFIX}rec` for any map.")
 
         def row(i, p):
             played = farm.SPEEDS[p.speed] if mods is None else mods
@@ -323,7 +348,7 @@ class Maps(commands.Cog):
                        cover=p.difficulty["backgroundUrl"] or p.map["backgroundImageUrl"], link=fmt.map_url(p.map["mapsetId"]))
 
         what = "Maps to farm" + (f" {modlib.label(mods)}" if mods is not None else "") + (f" for {amount:,}pp" if amount else "")
-        head = Head(what, f"What {profile['username']} would get, going by how they do at those stars",
+        head = Head(what, f"Maps many players got their pp from, and what {profile['username']} would get",
                     f"{len(picks)} map{'s' if len(picks) != 1 else ''}", avatar=profile["profilePictureUrl"])
 
         async def page(items, start):

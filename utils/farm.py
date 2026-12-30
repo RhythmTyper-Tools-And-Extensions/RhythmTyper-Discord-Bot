@@ -1,8 +1,13 @@
-"""Which ranked maps would raise a player's pp the most.
+"""Which ranked maps would raise a player's pp the most, and which of them are farm maps.
 
 pp only depends on a difficulty's stars with the mod and on how well it's played, so every map can
 be judged, played before or not. How well this player does comes from their top plays near those stars.
+
+A farm map is one that far more players have in their top plays than other maps with those stars, or
+that people do better on than its stars suggest. Study works that out from a few hundred players.
 """
+import math
+from collections import defaultdict
 from dataclasses import dataclass
 from statistics import median
 
@@ -61,8 +66,57 @@ def read_skill(top_plays, details):
     return Skill(plays)
 
 
-def find(maps, top_plays, skill, speeds, search, target=None):
-    """Picks, best first. `search` holds filters, and they go by the map as it plays with the mod."""
+class Study:
+    """Finds the farm maps in many players' top plays"""
+
+    def __init__(self, maps):
+        self.maps = {m["mapsetId"]: m for m in maps}
+        self.players = 0
+        self._ease = defaultdict(list)  # (map id, difficulty, speed) -> how much better than usual each player did, as logs
+
+    def add(self, profile):
+        skill = read_skill(profile["topPlays"], self.maps)
+        if len(skill.plays) < 20:
+            return
+        self.players += 1
+        for play in profile["topPlays"]:
+            difficulty = fmt.find_difficulty((self.maps.get(play["bid"]) or {}).get("difficulties"), play["diff"])
+            speed = speed_of(play["mods"])
+            stars = difficulty and difficulty_stars(difficulty, speed)
+            if stars and play["pp"]:
+                share = min(play["pp"] / ppmath.strain_from_stars(stars), 1)
+                self._ease[play["bid"], play["diff"], speed].append(math.log(share / skill.share(stars, speed)))
+
+    def result(self):
+        """{(map id, difficulty, speed): (players who have it in their top plays, how much more pp it gives than usual)}"""
+        charts = sorted((difficulty_stars(d, speed), m["mapsetId"], d["name"], speed)
+                        for m in self.maps.values() for d in m["difficulties"] for speed in SPEEDS if difficulty_stars(d, speed))
+        found = {}
+        for i, (stars, *key) in enumerate(charts):
+            logs = sorted(self._ease.get(tuple(key), ()))
+            if len(logs) < max(4, self.players * 0.03):
+                continue
+            near = sorted(charts[max(0, i - 60):i + 61], key=lambda c: abs(c[0] - stars))[:60]
+            usual = sum(len(self._ease.get(tuple(c[1:]), ())) for c in near) / len(near)
+            cut = len(logs) // 10  # the best and worst few would pull the average around
+            ease = math.exp(sum(logs[cut:len(logs) - cut]) / (len(logs) + 3))
+            popular = len(logs) / max(usual, 0.5)
+            if (popular >= 1.8 and ease >= 0.97) or (popular >= 1 and ease >= 1.08):
+                found[tuple(key)] = len(logs), ease
+        return found
+
+
+def only(maps, wanted):
+    """The maps with just the difficulties that wanted(map, difficulty) accepts, without the empty ones"""
+    kept = [{**m, "difficulties": [d for d in m["difficulties"] if wanted(m, d)]} for m in maps]
+    return [m for m in kept if m["difficulties"]]
+
+
+def find(maps, top_plays, skill, speeds, search, target=None, known=None):
+    """Picks, best first. `search` holds filters, and they go by the map as it plays with the mod.
+
+    known is what Study.result gave, to look at farm maps only.
+    """
     values = [p["pp"] or 0 for p in top_plays]
     before = ppmath.weighted_total(values)
     owned = {}
@@ -80,7 +134,12 @@ def find(maps, top_plays, skill, speeds, search, target=None):
                     continue
                 if not search.fits(m, d, SPEEDS[speed]):
                     continue
-                worth = ppmath.strain_from_stars(stars) * skill.share(stars, speed)
+                ease = 1
+                if known is not None:
+                    if (m["mapsetId"], d["name"], speed) not in known:
+                        continue
+                    ease = known[m["mapsetId"], d["name"], speed][1]
+                worth = ppmath.strain_from_stars(stars) * min(skill.share(stars, speed) * ease, 1)
                 if worth <= now or (target and abs(worth - target) > max(target * 0.08, 3)):
                     continue
                 rest = list(values)

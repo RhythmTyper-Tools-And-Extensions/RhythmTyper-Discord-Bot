@@ -1,9 +1,9 @@
 import unittest
 from unittest import mock
 
-from cogs.upkeep import Upkeep
-from utils import api, db, pp, upkeep
-from utils.errors import ApiError
+from cogs.upkeep import Upkeep, spread
+from utils import api, db, farm, pp, upkeep
+from utils.errors import ApiError, NotFound
 
 HEAD = "function calculate(scoreData) {\n  // a comment 1.5\n  let a = 7;\n  " + upkeep._SPLIT + ";\n"
 
@@ -121,6 +121,26 @@ class UpkeepTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(upkeep, "check_formulas", mock.AsyncMock(side_effect=ApiError("down"))):
             await self.cog.check.coro(self.cog)
         self.assertIsNone(self.cog._last_full)
+
+    async def test_farm_maps_are_kept_and_only_redone_daily(self):
+        db.execute("DELETE FROM farm_maps")
+        found = {("a", "x", "NC"): (12, 1.25)}
+        players = [{"userId": str(i), "username": "a", "totalPP": 100} for i in range(3)]
+        profile = mock.AsyncMock(side_effect=[{"topPlays": []}, NotFound("gone"), {"topPlays": []}])
+        with mock.patch.multiple(api, ranked_maps=mock.AsyncMock(return_value=[]), players=mock.AsyncMock(return_value=players), profile_once=profile), \
+                mock.patch.object(farm.Study, "result", return_value=found), mock.patch("cogs.upkeep.asyncio.sleep", mock.AsyncMock()):
+            await self.cog.study_farm.coro(self.cog)
+            await self.cog.study_farm.coro(self.cog)
+        self.assertEqual(db.farm_maps(), found)
+        self.assertEqual(profile.await_count, 3)
+
+    def test_spread_reaches_down_without_repeats(self):
+        for count in (0, 5, 100, 101, 102, 5000):
+            picked = spread([{"userId": i, "totalPP": 100} for i in range(count)])
+            ids = [p["userId"] for p in picked]
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertLessEqual(len(ids), 300)
+            self.assertEqual(ids[:100], list(range(min(count, 100))))
 
 
 if __name__ == "__main__":

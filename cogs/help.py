@@ -42,12 +42,14 @@ CATEGORIES = {
         "whatif": Entry("What a new play would do to your pp", "wi", (
             ("wi 200", "if you got a 200pp play"), ("wi 200 NuzzyBat", "if they did"))),
         "pp": Entry("The play you need to reach a pp total", "", (("pp 3000", "what gets you to 3,000pp"), ("pp 3000 NuzzyBat", "for them"))),
-        "farm": Entry("Ranked maps that would raise your pp the most", "f", (
+        "farm": Entry("Farm maps that would raise your pp the most", "f", (
             ("farm", "with the mods you already play"), ("farm +NC", "played with NC or DT"), ("farm 150 +NC", "worth about 150pp for you"),
             ("farm +HT length<1:30", "short ones with HT"), ("farm NuzzyBat", "for someone else")),
             ("Filters: `stars`, `bpm`, `length`, `od`, `keys`, counted with the mod on",
+             "Farm maps are the ones far more players have in their top plays than other maps with those stars",
              "The pp is a guess from how you do on maps with similar stars")),
-        "recommend": Entry("Ranked maps at your level you haven't played", "rec", (("rec", "for you"), ("rec NuzzyBat", "for them"))),
+        "recommend": Entry("Ranked maps at your level you haven't played", "rec", (("rec", "for you"), ("rec NuzzyBat", "for them")),
+                           ("With fewer than 5 left, it adds maps where you could beat your score",)),
     }),
     "Maps": ("🎵", {
         "map": Entry("Search maps, with stars and pp", "m", (

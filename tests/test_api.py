@@ -100,5 +100,24 @@ class Linking(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(db.fetch("SELECT * FROM link_codes")), 0)
 
 
+class Played(unittest.IsolatedAsyncioTestCase):
+    RANKED = [{"mapsetId": "a", "difficulties": [{"name": "x"}, {"name": "y"}]}]
+
+    async def ask(self, scores, unplayed):
+        answers = {"bestScores": {"scores": scores}, "unplayedDifficulties": {"unplayed": unplayed}}
+        with mock.patch.object(api, "_call", side_effect=lambda path, *a, **k: answers[path.split("/")[-1]]), \
+                mock.patch.object(api, "_MOST", 2):
+            return await api.played("1", self.RANKED)
+
+    async def test_few_plays_need_one_answer(self):
+        best, unplayed = await self.ask([{"mapId": "a", "difficultyName": "x", "pp": 5}], None)
+        self.assertEqual((best, unplayed), ({("a", "x"): 5}, {("a", "y")}))
+
+    async def test_a_full_answer_asks_what_is_left(self):
+        scores = [{"mapId": "a", "difficultyName": n, "pp": None} for n in "xz"]
+        _, unplayed = await self.ask(scores, [{"mapId": "a", "difficultyName": "y"}])
+        self.assertEqual(unplayed, {("a", "y")})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,14 +1,23 @@
-import time
+import asyncio, time
 
 import discord
 from discord.ext import commands, tasks
 
 import config
-from utils import db, upkeep
-from utils.errors import ApiError
+from utils import api, db, farm, upkeep
+from utils.errors import ApiError, NotFound
 from utils.logger import exception, info, warn
 
 _FULL_CHECK = 24 * 3600
+_STUDIED = 300  # players whose top plays show what the farm maps are
+
+
+def spread(players):
+    """The top 100, then fewer and fewer further down, so easy farm maps are found too"""
+    players = [p for p in players if p["totalPP"] >= 60]
+    rest = max(_STUDIED - 100, 1)
+    spots = [100 + int((len(players) - 101) * (i / rest) ** 1.6) for i in range(rest)] if len(players) > 101 else []
+    return [players[i] for i in sorted({*range(min(100, len(players))), *spots})]
 
 
 class Upkeep(commands.Cog):
@@ -23,9 +32,12 @@ class Upkeep(commands.Cog):
     async def on_ready(self):
         if not self.check.is_running():
             self.check.start()
+        if not self.study_farm.is_running():
+            self.study_farm.start()
 
     def cog_unload(self):
         self.check.cancel()
+        self.study_farm.cancel()
 
     @tasks.loop(minutes=config.UPKEEP_MINUTES)
     async def check(self):
@@ -57,6 +69,31 @@ class Upkeep(commands.Cog):
             await self._tell(f"The game's API works again ({part}).")
         self._broken = broken
         self._last_full = time.monotonic()
+
+    @tasks.loop(minutes=10)
+    async def study_farm(self):
+        try:
+            last = db.fetchrow("SELECT MAX(found_at) AS at FROM farm_maps")["at"]
+            if last and time.time() - last < _FULL_CHECK:
+                return
+            await self._study(pause=3 if last else 1)  # the first time somebody may be waiting for it
+        except ApiError as e:
+            warn(f"[Farm] Trying again in 10 minutes: {e}")
+        except Exception as e:
+            exception("Looking for farm maps failed", e)
+
+    async def _study(self, pause):
+        study = farm.Study(await api.ranked_maps())
+        for player in spread(await api.players()):
+            try:
+                study.add(await api.profile_once(player["userId"]))
+            except NotFound:
+                pass  # banned or deleted a moment ago
+            await asyncio.sleep(pause)
+        found = study.result()
+        if found:
+            db.set_farm_maps(found)
+        info(f"[Farm] Found {len(found)} farm maps in the top plays of {study.players} players")
 
     async def _tell_once(self, key, message):
         if not db.fetchrow("SELECT 1 FROM notices WHERE key = ?", key):
