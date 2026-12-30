@@ -47,7 +47,7 @@ CATEGORIES = {
             ("farm +HT length<1:30", "short ones with HT"), ("farm NuzzyBat", "for someone else"),
             ("farm reset", "start from the best ones again")),
             ("Filters: `stars`, `bpm`, `length`, `od`, `keys`, counted with the mod on",
-             "It goes by players whose top plays look like yours, and shows new maps each time",
+             "The ones that raise your total the most come first, and it shows new maps each time",
              "Farm maps are the ones far more players have in their top plays than other maps with those stars",
              "The pp is a guess from how you do on maps with similar stars")),
         "recommend": Entry("New ranked maps that players like you have", "rec", (("rec", "for you"), ("rec NuzzyBat", "for them")),

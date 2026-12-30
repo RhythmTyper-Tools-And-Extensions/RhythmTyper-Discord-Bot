@@ -264,7 +264,8 @@ class Maps(commands.Cog):
             skill = farm.read_skill(profile["topPlays"], await api.map_details(p["bid"] for p in profile["topPlays"]))
             if len(skill.plays) >= 5:
                 done = farm.only(ranked, lambda m, d: (m["mapsetId"], d["name"]) not in unplayed)
-                better = farm.find(done, profile["topPlays"], skill, skill.speeds, mapsearch.read("")[0], liked=liked)[:FEW - len(new)]
+                better = farm.find(done, profile["topPlays"], skill, skill.speeds, mapsearch.read("")[0], liked=liked)
+                better = sorted(better, key=lambda p: (p.gain >= 0.5, p.liked), reverse=True)[:FEW - len(new)]
         if not new and not better:
             raise UserError(f"**{fmt.escape(profile['username'])}** has played every ranked map at their level!")
 
@@ -372,7 +373,7 @@ class Maps(commands.Cog):
             db.forget_farm_seen(ctx.author.id, profile["userId"], [p.map["mapsetId"] for p in picks])
             fresh, note = picks, "You saw them all, starting over"
         what = "Maps to farm" + (f" {modlib.label(mods)}" if mods is not None else "") + (f" for {amount:,}pp" if amount else "")
-        head = Head(what, f"What players like {profile['username']} farm, and the pp they would get",
+        head = Head(what, f"What would raise {profile['username']}'s total pp the most",
                     note, avatar=profile["profilePictureUrl"])
 
         async def page(items, start):

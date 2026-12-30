@@ -79,7 +79,7 @@ class FarmTest(unittest.TestCase):
         self.assertLess(len(found), 10)
         self.assertEqual(farm.Study(maps).result(), {})
 
-    def test_similar_players_come_first(self):
+    def test_only_similar_players_count(self):
         chart_of = lambda name: (name, "x", "NM")
         players = [("me", [chart_of("own")]),
                    *((f"twin{i}", [chart_of("m20"), chart_of("m19"), chart_of("theirs")]) for i in range(3)),
@@ -87,17 +87,15 @@ class FarmTest(unittest.TestCase):
         liked = farm.liked_by_similar("me", self.plays, players)
         self.assertGreater(liked[chart_of("theirs")], 0)
         self.assertEqual((liked[chart_of("else")], liked[chart_of("own")]), (0, 0))
-        maps = [mapset("else", chart("x", 4.5)), mapset("theirs", chart("x", 4.2))]
-        picks = farm.find(maps, self.plays, self.skill, ["NM"], self.search, liked=liked)
-        self.assertEqual([p.map["mapsetId"] for p in picks], ["theirs", "else"])
         self.assertEqual(farm.liked_by_similar("me", [], players), {})
         self.assertEqual(farm.liked_by_similar("me", self.plays, []), {})
 
-    def test_new_maps_come_before_ones_to_improve_and_may_be_a_bit_harder(self):
-        maps = [mapset("m5", chart("x", 3.5, 4.4)), mapset("new", chart("x", 3.2)), mapset("harder", chart("x", self.skill.reach * 1.1))]
-        liked = {("m5", "x", "NC"): 9, ("harder", "x", "NM"): 1}
+    def test_most_total_pp_first_and_similar_players_allow_a_bit_harder(self):
+        maps = [mapset("m5", chart("x", 3.5, 4.4)), mapset("new", chart("x", 3.2)), mapset("harder", chart("x", self.skill.reach * 1.05))]
+        liked = {("new", "x", "NM"): 9, ("harder", "x", "NM"): 1}
         picks = farm.find(maps, self.plays, self.skill, ["NM", "NC"], self.search, liked=liked)
-        self.assertEqual([p.map["mapsetId"] for p in picks], ["harder", "new", "m5"])
+        self.assertEqual({p.map["mapsetId"] for p in picks}, {"harder", "new", "m5"})
+        self.assertEqual([p.gain for p in picks], sorted((p.gain for p in picks), reverse=True))
         self.assertNotIn("harder", [p.map["mapsetId"] for p in farm.find(maps, self.plays, self.skill, ["NM"], self.search)])
 
     def test_suggest_goes_by_similar_players_then_by_plays(self):
@@ -110,11 +108,6 @@ class FarmTest(unittest.TestCase):
         self.assertEqual([(s.map["mapsetId"], s.difficulty["name"], s.speed) for s in found], [("c", "x", "NC"), ("a", "x", "NM"), ("b", "x", "NM")])
         found = farm.suggest(maps, unplayed, {"min": 2, "max": 5}, {})
         self.assertEqual([(s.map["mapsetId"], s.difficulty["name"]) for s in found], [("b", "x"), ("a", "y")])
-
-    def test_next_to_nothing_comes_last(self):
-        pick = lambda gain, now=0, liked=0: farm.Pick({}, {}, "NM", 4, 50, gain, now, liked)
-        tiny, new, improve = pick(0.1, liked=9), pick(2, liked=1), pick(9, now=40, liked=5)
-        self.assertEqual(sorted([tiny, improve, new], key=lambda p: p.order, reverse=True), [new, improve, tiny])
 
     def test_study_and_shown_maps_are_kept(self):
         db.init_db(":memory:")

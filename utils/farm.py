@@ -6,8 +6,8 @@ be judged, played before or not. How well this player does comes from their top 
 A farm map is one that far more players have in their top plays than other maps with those stars, or
 that people do better on than its stars suggest. Study works that out from a few hundred players.
 
-The order comes from players with similar top plays, like osu's Tillerino does it. Tested by hiding the
-newest top plays of 213 players: 3.3 of the first 10 new maps were among them, against 2.0 when ordered by pp.
+Players with similar top plays, like osu's Tillerino uses them, decide what /recommend shows and which
+farm maps may be a bit above someone's level. /farm itself goes by how much the total would go up.
 """
 import math
 from collections import Counter, defaultdict
@@ -21,8 +21,7 @@ _NEIGHBOURS = 9  # plays that decide how well someone does at a star level
 _ENOUGH = 10  # top plays with a speed mod before it's judged on its own
 _ALIKE = 30  # most similar players whose top plays count
 _FADE = 0.97  # how much each next top play says about someone
-_WORTH_IT = 0.5  # pp on the total
-_STRETCH = 1.2  # how far past their reach a map may be when similar players have it
+_STRETCH = 1.1  # how far past their reach a map may be when similar players have it
 _REACH = 10  # the hardest few top plays are luck, so this many are left out of what's in reach
 
 
@@ -36,11 +35,6 @@ class Pick:
     gain: float  # on their total
     now: float  # the pp they already have there
     liked: float = 0  # how much similar players have it in their top plays
-
-    @property
-    def order(self):
-        # Maps that give next to nothing come last, and new ones before ones to improve on
-        return self.gain >= _WORTH_IT, not self.now, self.liked, self.gain
 
 
 def speed_of(mods):
@@ -183,10 +177,10 @@ def suggest(maps, unplayed, span, liked):
 
 
 def find(maps, top_plays, skill, speeds, search, target=None, known=None, liked=None):
-    """Picks, best first. `search` holds filters, and they go by the map as it plays with the mod.
+    """Picks, the ones that raise the total the most first. `search` holds filters, and they go by the map as it plays with the mod.
 
-    known is what Study.result gave, to look at farm maps only. With what liked_by_similar gave, the maps
-    similar players have come first, otherwise the ones that give the most pp.
+    known is what Study.result gave, to look at farm maps only. With what liked_by_similar gave, maps that
+    similar players have may be a bit past what this player usually does.
     """
     values = [p["pp"] or 0 for p in top_plays]
     before = ppmath.weighted_total(values)
@@ -221,6 +215,6 @@ def find(maps, top_plays, skill, speeds, search, target=None, known=None, liked=
                 if gain < 0.01:
                     continue
                 pick = Pick(m, d, speed, stars, worth, gain, now, like)
-                if m["mapsetId"] not in picks or pick.order > picks[m["mapsetId"]].order:
+                if m["mapsetId"] not in picks or gain > picks[m["mapsetId"]].gain:
                     picks[m["mapsetId"]] = pick
-    return sorted(picks.values(), key=lambda p: p.order, reverse=True)
+    return sorted(picks.values(), key=lambda p: -p.gain)
