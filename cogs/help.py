@@ -29,7 +29,9 @@ CATEGORIES = {
             (PLAYER, MODS)),
         "top": Entry("Your best plays", "t", (
             ("top", "your top 100"), ("top 5", "only your #5 play"), ("top +NC -s acc", "NC plays, best accuracy first"),
-            ("rb", "your newest top plays")), (PLAYER, MODS, "`-s` sorts by `pp`, `acc`, `date`, `score`, `combo` or `misses`")),
+            ("top stars=9", "only your 9★ plays"), ("top length<1:00 bpm>200", "short and fast ones"),
+            ("rb", "your newest top plays")), (PLAYER, MODS, "Filters: `stars`, `bpm`, `length`, `od`, `keys`, counted with the play's mods",
+                                               "`-s` sorts by `pp`, `acc`, `date`, `score`, `combo` or `misses`")),
         "scores": Entry("Your scores on the last map shown here", "c", (
             ("c", "how you did on the map someone just posted"), ("c NuzzyBat", "how they did")),
             ("Works after any map, score or map link in the channel",)),

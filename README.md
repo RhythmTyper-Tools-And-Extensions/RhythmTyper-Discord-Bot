@@ -15,7 +15,7 @@ Everything works as `/command` or `>command`, and `>help map` explains one comma
 | `link` `verify` `unlink` `account` | | Connect a RhythmTyper account with a code in your profile description |
 | `profile` | `>u` | Rank graph, peak rank, last 7 days, grades and best plays |
 | `recent` | `>rs` | Latest plays, with the pp an FC would have given |
-| `top` | `>t` | Best plays, filtered and sorted: `>top alan +NC -s acc` |
+| `top` | `>t` | Best plays, filtered and sorted: `>top alan +NC stars=9 -s acc` |
 | | `>rb` | Newest top plays |
 | `scores` | `>c` | All your scores on the last map in the channel |
 | `compare` | `>compare relikOS NuzzyBat` | Any two players' stats and scores side by side. With one name, it's them and you |

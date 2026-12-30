@@ -23,14 +23,6 @@ def hardest(map_data):
     return max(map_data["difficulties"], key=lambda d: d["starRating"] or 0, default=None)
 
 
-def read_filters(text):
-    """The filters option of /farm and /recommend, which takes nothing else"""
-    search, rest = mapsearch.read(text or "")
-    if rest:
-        raise UserError(f"I don't know the filter `{rest[:60].replace('`', '')}`. Try `length<1:30 bpm>180`.")
-    return search
-
-
 def aim(pick):
     """What to go for on a farm.Pick, like 182pp at 94.2% FC"""
     return f"{pick.pp:,.0f}pp at {ppmath.accuracy_for(pick.pp, ppmath.strain_from_stars(pick.stars)):.1f}% FC"
@@ -270,7 +262,7 @@ class Maps(commands.Cog):
     @discord.option("filters", str, description="Like length<1:30 bpm>180 stars<7", required=False)
     @discord.option("user", str, description="Username or @mention", required=False, autocomplete=player_autocomplete)
     async def recommend_slash(self, ctx, improve=False, mods=None, filters=None, user=None):
-        await self._recommend(ctx, user, modlib.parse(mods) if mods else None, read_filters(filters), improve)
+        await self._recommend(ctx, user, modlib.parse(mods) if mods else None, mapsearch.read_filters(filters), improve)
 
     @commands.command(name="recommend", aliases=["rec"])
     async def recommend_prefix(self, ctx, *, text=""):
@@ -354,7 +346,7 @@ class Maps(commands.Cog):
     async def farm_slash(self, ctx, mods=None, pp=None, filters=None, user=None, reset=False):
         if reset:
             return await self._farm_reset(ctx)
-        await self._farm(ctx, user, modlib.parse(mods) if mods else None, pp, read_filters(filters))
+        await self._farm(ctx, user, modlib.parse(mods) if mods else None, pp, mapsearch.read_filters(filters))
 
     @commands.command(name="farm", aliases=["f"])
     async def farm_prefix(self, ctx, *, text=""):

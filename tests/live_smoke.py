@@ -27,7 +27,7 @@ MAP = "8y30cbjfxr6u"
 
 PREFIX = [
     "help", "help map", "help c", "help maps", "!help nonsense", "ping", "uptime", "status", "u", "u NuzzyBat", f"u <@{OTHER}>", "!profile nobody_has_this", "rs", "rs +NC 2",
-    "rs relikOS", "!rs -i 5000", "top", "top +NC -s acc", "top relikOS 3", "!top -s nonsense", "rb", "firsts", "snipes",
+    "rs relikOS", "!rs -i 5000", "top", "top +NC -s acc", "top relikOS 3", "top stars=9", "top relikOS +NC length<1:00 stars>7 -s acc", "top 1 stars=8", "rb stars>8", "!top stars>15", "!top sort=new", "!top stars=nine", "!top -s nonsense", "rb", "firsts", "snipes",
     "whatif 200", "wi 400 relikOS", "!wi abc", "!wi", "pp 4000", "pp 10", "compare relikOS", "pc Alan1234 NuzzyBat", "!compare",
     "!cs Alan1234", "m kizuna", "m 2 phut hon", "!m zzzzqqqq", "m fredom dive", "m stars>6 stars<6.5 bpm>180 length<1:30", "m sort=new status=ranked", "m keys=40 od>7 -s stars",
     "!m stars>abc", "!m stars>8 stars<3", "!m status=cool", "m king status=ranked", f"m https://rhythmtyper.net/map/{MAP}", "m", "mlb", "mlb +NC -s pp",
@@ -38,7 +38,7 @@ PREFIX = [
 ]
 SLASH = [
     ("profile", {}), ("profile", {"user": "relikOS"}), ("recent", {"index": 2}), ("recent", {"mods": "NC"}),
-    ("top", {"sort": "date", "mods": "nm"}), ("top", {"user": f"<@{OTHER}>", "index": 1}),
+    ("top", {"sort": "date", "mods": "nm"}), ("top", {"filters": "stars>9"}), ("top", {"filters": "bpm>250", "sort": "acc"}), ("!top", {"filters": "nonsense"}), ("top", {"user": f"<@{OTHER}>", "index": 1}),
     ("scores", {"map": f"https://rhythmtyper.net/map/{MAP}", "difficulty": "ck you"}), ("!scores", {"map": "junk"}),
     ("firsts", {}), ("snipes", {}), ("compare", {"player": "relikOS"}), ("compare", {"player": "relikOS", "other": "NuzzyBat"}),
     ("whatif", {"pp": 250.5}), ("pp", {"goal": 3700}), ("map", {"search": "king", "status": "ranked"}), ("map", {}),

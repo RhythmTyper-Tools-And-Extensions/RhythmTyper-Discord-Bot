@@ -71,5 +71,20 @@ class Finding(unittest.IsolatedAsyncioTestCase):
         self.assertIn("unranked", note)
 
 
+class ReadForPlays(unittest.TestCase):
+    def test_sorting_plays_is_left_alone(self):
+        search, rest = mapsearch.read("alan stars=9 +NC -s acc", plays=True)
+        self.assertEqual((search.ranges, search.sort, rest), ({"stars": [9, 9.99]}, None, "alan +NC -s acc"))
+        for text in ("sort=new", "status=ranked"):
+            with self.assertRaises(UserError):
+                mapsearch.read(text, plays=True)
+
+    def test_filters_only(self):
+        self.assertFalse(mapsearch.read_filters(None).filtered)
+        for text in ("stars>5 alan", "-s acc"):
+            with self.assertRaises(UserError):
+                mapsearch.read_filters(text, plays=True)
+
+
 if __name__ == "__main__":
     unittest.main()

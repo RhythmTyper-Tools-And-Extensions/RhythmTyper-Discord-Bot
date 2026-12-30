@@ -66,24 +66,37 @@ def _value(name, text):
     return float(text)
 
 
-def read(text):
-    """Takes the filters out of what someone typed. Returns (Search, what's left)"""
+def read(text, plays=False):
+    """Takes the filters out of what someone typed. Returns (Search, what's left)
+
+    plays is for filtering somebody's plays, where -s sorts those and is left alone.
+    """
     search = Search()
     for name, sign, value in _FILTER.findall(text):
         name, value = name.lower(), value.rstrip("*★").lower()
         name = _NAMES.get(name, name)
+        if plays and name in ("status", "sort"):
+            raise UserError(f"`{name}` doesn't work on plays. You can sort them with `-s acc`, for example.")
         if name in ("status", "sort", "keys"):
             setattr(search, name, value)
         else:
             search.limit(name, sign, _value(name, value))
     rest = _FILTER.sub(" ", text)
-    flag = _SORT_FLAG.search(rest)
+    flag = None if plays else _SORT_FLAG.search(rest)
     if flag:
         search.sort, rest = flag[1].lower(), _SORT_FLAG.sub(" ", rest)
     for value, options, what in ((search.status, STATUSES, "status"), (search.sort, SORTS, "sort"), (search.keys, KEYS, "keys")):
         if value and value not in options:
             raise UserError(f"`{what}` can be {', '.join(f'`{o}`' for o in options)}.")
     return search, " ".join(rest.split())
+
+
+def read_filters(text, plays=False):
+    """For slash command options that take filters and nothing else"""
+    search, rest = read(text or "", plays)
+    if rest:
+        raise UserError(f"I don't know the filter `{rest[:60].replace('`', '')}`. Try `length<1:30 bpm>180`.")
+    return search
 
 
 def _plain(text):

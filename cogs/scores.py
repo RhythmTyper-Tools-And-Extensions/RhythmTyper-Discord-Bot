@@ -4,7 +4,7 @@ from collections import Counter
 import discord
 from discord.ext import commands
 
-from utils import api, canvas as c, db, fmt, mods as modlib, pp as ppmath, upkeep
+from utils import api, canvas as c, db, fmt, mapsearch, mods as modlib, pp as ppmath, upkeep
 from utils.args import Args, parse
 from utils.checks import begin
 from utils.compare_card import compare_card
@@ -125,26 +125,38 @@ class Scores(commands.Cog):
     @user_option()
     @discord.option("sort", str, description="How to order them", choices=list(SORTS), default="pp")
     @discord.option("mods", str, description="Only plays with these mods, like NC or NM", required=False)
+    @discord.option("filters", str, description="Like stars=9 length<1:30 bpm>180", required=False)
     @discord.option("index", int, description="Show just this one", min_value=1, max_value=100, required=False)
-    async def top_slash(self, ctx, user=None, sort="pp", mods=None, index=None):
-        await self._top(ctx, Args([user] if user else [], modlib.parse(mods) if mods else None, index, sort))
+    async def top_slash(self, ctx, user=None, sort="pp", mods=None, filters=None, index=None):
+        await self._top(ctx, Args([user] if user else [], modlib.parse(mods) if mods else None, index, sort),
+                        mapsearch.read_filters(filters, plays=True))
 
     @commands.command(name="top", aliases=["t", "best"])
     async def top_prefix(self, ctx, *, text=""):
-        await self._top(ctx, parse(text))
+        search, rest = mapsearch.read(text, plays=True)
+        await self._top(ctx, parse(rest), search)
 
     @commands.command(name="recentbest", aliases=["rb"])
     async def recentbest_prefix(self, ctx, *, text=""):
-        args = parse(text)
+        search, rest = mapsearch.read(text, plays=True)
+        args = parse(rest)
         args.sort = "date"
-        await self._top(ctx, args)
+        await self._top(ctx, args, search)
 
-    async def _top(self, ctx, args):
+    async def _top(self, ctx, args, search):
         sort = pick_sort(args.sort)
         await begin(ctx)
         profile = await api.profile(await resolve_player(ctx, args.user))
         ranked = [(place, p) for place, p in enumerate(profile["topPlays"], 1)
                   if args.mods is None or modlib.same(args.mods, p["mods"])]
+        if search.filtered:
+            maps = {m["mapsetId"]: m for m in await api.ranked_maps()}
+
+            def fits(play):
+                map_data = maps.get(play["bid"])
+                difficulty = map_data and fmt.find_difficulty(map_data["difficulties"], play["diff"])
+                return bool(difficulty) and search.fits(map_data, difficulty, play["mods"])
+            ranked = [(place, p) for place, p in ranked if fits(p)]
         if not ranked:
             raise UserError(f"{fmt.escape(profile['username'])} has no top plays like that.")
         ranked.sort(key=lambda item: SORTS[sort](item[1]), reverse=sort != "misses")
@@ -162,8 +174,9 @@ class Scores(commands.Cog):
 
         async def page(items, start):
             details = await api.map_details(p["bid"] for _, p in items)
-            return await list_card(player_head(profile, title, f"{len(ranked)} play{'s' if len(ranked) != 1 else ''}"),
-                                   [play_row(place, p, details) for place, p in items])
+            total = len(profile["topPlays"])
+            note = f"{len(ranked)} of {total} plays" if len(ranked) < total else f"{total} play{'s' if total != 1 else ''}"
+            return await list_card(player_head(profile, title, note), [play_row(place, p, details) for place, p in items])
         await send_list(ctx, ranked, page)
 
     # --- scores -----------------------------------------------------------
